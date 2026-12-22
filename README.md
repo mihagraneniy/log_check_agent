@@ -59,7 +59,68 @@ ETL перенесён из `agent/` (`dwh_utils`, дневная часть `lo
 
 Разметка, модель и описания лежат в `DATA_DIR` (по умолчанию `data/`, в `.gitignore`).
 
-## Запуск
+## Запуск в Docker (целевая машина)
+
+Нужен Docker с Linux-контейнерами (на Windows — Docker Desktop или Docker Engine в WSL2).
+
+```powershell
+git clone https://github.com/mihagraneniy/log_check_agent.git
+cd log_check_agent
+copy .env.example .env      # заполнить LITELLM_*, DWH_*, блок Docker внизу
+docker compose up -d --build
+```
+
+UI: http://localhost:3000, API для проверки: http://localhost:8000/docs (снаружи машины API не виден).
+
+Что проверить после запуска:
+
+```powershell
+docker compose ps                                              # оба сервиса healthy
+docker compose exec api python -m log_check_agent --check-llm   # LiteLLM отвечает, tool calling есть
+```
+
+На странице вверху должна быть актуальность DWH (raw/stg с датами). Если вместо дат «хранилище недоступно», значит, контейнер не достаёт до DWH: проверьте `DWH_HOST`. Хост должен резолвиться и быть доступен изнутри Docker, `localhost` там — сам контейнер.
+
+**Что где лежит:**
+
+| Что | Где | Как задаётся |
+|---|---|---|
+| секреты и настройки | `.env` | из `.env.example` |
+| разметка, модель классификатора, описания, выбор модели | Docker-том `log-check_agent_data` | переживает `down`/пересборку; стирается только `down -v` |
+| GGUF для локальной модели | `./models` | `LOCAL_MODEL_FILE=<имя файла>` |
+| корневой сертификат компании для LiteLLM | `./certs` | `LLM_CA_FILE=<имя файла>` |
+| протоколы загрузки CRM | шара | см. ниже |
+
+Пути в стиле Windows из верхних блоков `.env` (`CRM_LOGS_ROOT`, `LOCAL_MODEL_PATH`, `LLM_CA_BUNDLE`) в контейнере не используются, compose подменяет их своими.
+
+Символ `$` в значениях `.env` (например, в пароле) compose считает началом переменной, поэтому пишите его как `$$`.
+
+**Шара с протоколами.** Внутри Linux-контейнера путь вида `\\сервер\папка` не работает, поэтому доступны два варианта:
+
+1. **SMB прямо в контейнер.** На хосте ничего монтировать не нужно. В `.env`:
+   ```
+   COMPOSE_PATH_SEPARATOR=;
+   COMPOSE_FILE=docker-compose.yml;docker-compose.cifs.yml
+   CRM_SHARE=//<сервер>/CRM_logs/Протокол загрузки CRM 16
+   CRM_SHARE_USER=<логин>
+   CRM_SHARE_DOMAIN=<домен>
+   CRM_SHARE_PASSWORD=<пароль>
+   ```
+   Учётка нужна та, у которой есть чтение шары. Если сервер не поддерживает SMB 3.0, задайте `CRM_SHARE_VERS=2.1`. Шара подключается только на чтение.
+2. **Папка хоста.** Это может быть копия протоколов или диск, который хост уже видит: `CRM_LOGS_DIR=D:\crm_logs`. Сетевые диски Windows (`Z:`) Docker Desktop обычно не видит, для них подходит вариант 1.
+
+Если не задано ни то ни другое, всё работает, кроме догрузки: она сообщит, что файлов на шаре нет.
+
+**Локальная модель.** По умолчанию образ собирается с llama-cpp-python. Чтобы сборка шла быстрее, но без локальной модели, задайте в `.env` `WITH_LOCAL=0`. Модель (`.gguf`) положите в `./models`, имя файла укажите в `LOCAL_MODEL_FILE`, затем перезапустите контейнер: `docker compose up -d`.
+
+Обновление:
+
+```powershell
+git pull
+docker compose up -d --build
+```
+
+## Запуск без Docker (разработка)
 
 ```powershell
 python -m venv .venv

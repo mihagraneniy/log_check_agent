@@ -1,0 +1,19 @@
+# Шара с протоколами по SMB/CIFS прямо в контейнер — без подключения диска на хосте.
+# Включается из .env:
+#   COMPOSE_PATH_SEPARATOR=;
+#   COMPOSE_FILE=docker-compose.yml;docker-compose.cifs.yml
+#   CRM_SHARE=//<сервер>/CRM_logs/Протокол загрузки CRM 16
+#   CRM_SHARE_USER=<домен>\<логин>   (или CRM_SHARE_USER=<логин> и CRM_SHARE_DOMAIN=<домен>)
+#   CRM_SHARE_PASSWORD=...
+services:
+  api:
+    volumes:
+      - crm_logs:/mnt/crm_logs:ro      # тот же путь — заменяет папку хоста из docker-compose.yml
+
+volumes:
+  crm_logs:
+    driver: local
+    driver_opts:
+      type: cifs
+      device: ${CRM_SHARE:?Задайте CRM_SHARE в .env}
+      o: "ro,username=${CRM_SHARE_USER:?Задайте CRM_SHARE_USER},password=${CRM_SHARE_PASSWORD:-},domain=${CRM_SHARE_DOMAIN:-},vers=${CRM_SHARE_VERS:-3.0},iocharset=utf8,uid=1000,gid=1000,file_mode=0444,dir_mode=0555"

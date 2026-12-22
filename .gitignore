@@ -16,3 +16,11 @@ venv/
 
 # Разметка, модель классификатора и описания ошибок
 data/
+
+# Docker: GGUF, сертификаты, локальная копия протоколов — только на машине
+models/*
+certs/*
+crm_logs/*
+!models/.gitkeep
+!certs/.gitkeep
+!crm_logs/.gitkeep

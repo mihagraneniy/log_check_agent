@@ -1,0 +1,72 @@
+# Запуск на целевой машине:
+#   copy .env.example .env      — заполнить (DWH, LiteLLM, шара)
+#   docker compose up -d --build
+#   UI: http://localhost:3000
+#
+# Что лежит снаружи образов:
+#   том agent_data — разметка, модель классификатора, описания, выбор модели (переживает пересборку)
+#   ./models  — GGUF для локальной модели (имя файла — LOCAL_MODEL_FILE в .env)
+#   ./certs   — корневой сертификат компании, если LiteLLM на внутреннем CA
+# Шара с протоколами: папка хоста CRM_LOGS_DIR, либо SMB через docker-compose.cifs.yml
+# (включается строкой COMPOSE_FILE в .env — см. README).
+name: log-check
+
+services:
+  api:
+    build:
+      context: .
+      args:
+        WITH_LOCAL: ${WITH_LOCAL:-1}
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      # Пути внутри контейнера — перекрывают виндовые пути из .env
+      CRM_LOGS_ROOT: /mnt/crm_logs
+      DATA_DIR: /app/data
+      SETTINGS_FILE: /app/data/.agent_settings.json
+      LOCAL_MODEL_PATH: ${LOCAL_MODEL_FILE:+/models/${LOCAL_MODEL_FILE}}
+      LLM_CA_BUNDLE: ${LLM_CA_FILE:+/certs/${LLM_CA_FILE}}
+    volumes:
+      - agent_data:/app/data
+      - ./models:/models:ro
+      - ./certs:/certs:ro
+      - ${CRM_LOGS_DIR:-./crm_logs}:/mnt/crm_logs:ro
+    ports:
+      - "127.0.0.1:8000:8000"   # API наружу только локально (Swagger: /docs)
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    environment:
+      API_URL: http://api:8000
+      HOSTNAME: 0.0.0.0
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  agent_data:

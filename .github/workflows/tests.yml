@@ -33,3 +33,28 @@ jobs:
       - run: npm run build   # включает проверку типов TypeScript
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: .env из примера (пустые секреты)
+        run: cp .env.example .env
+      - name: Конфиги compose валидны
+        run: |
+          docker compose config -q
+          CRM_SHARE=//srv/share CRM_SHARE_USER=u \
+            docker compose -f docker-compose.yml -f docker-compose.cifs.yml config -q
+      - name: Сборка образов (с локальной моделью, как по умолчанию)
+        run: docker compose build
+      - name: Стек поднимается и отвечает
+        run: |
+          docker compose up -d --wait --wait-timeout 120
+          curl -fsS http://127.0.0.1:8000/health
+          curl -fsS http://127.0.0.1:3000/ > /dev/null
+          curl -fsS http://127.0.0.1:3000/api/settings
+          docker compose exec -T api python -c "import llama_cpp, sklearn; print('ok')"
+      - if: failure()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down -v
