@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Major, { type Mood } from "./Major";
 import type { AskResponse, Freshness, LoadJob } from "./types";
 import SettingsTab from "./SettingsTab";
@@ -15,6 +15,14 @@ function caseNumber(text: string): string {
   for (const ch of text) h = (h * 31 + ch.charCodeAt(0)) % 99991;
   return String(h).padStart(5, "0");
 }
+
+// Частые вопросы — одним щелчком
+const EXAMPLES = [
+  "Обстановка за вчера",
+  "Самые частые ошибки за последние 7 дней",
+  "Статистика ошибок по типам за прошлый месяц",
+  "Сколько заявок создано по контрагентам за сегодня",
+];
 
 const TOOL_NAMES: Record<string, string> = {
   get_status_overview: "сводка статусов",
@@ -32,6 +40,14 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<"ask" | "errors" | "settings">("ask");
+  const [copied, setCopied] = useState(false);
+  const answerRef = useRef<HTMLElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // Новый ответ — сразу в поле зрения
+  useEffect(() => {
+    if (result || error) answerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [result, error]);
 
   // ——— актуальность DWH и догрузка ———
   const [freshness, setFreshness] = useState<Freshness | null>(null);
@@ -104,15 +120,19 @@ export default function Home() {
           : "shrug"
         : "idle";
 
-  async function ask(e: React.FormEvent) {
-    e.preventDefault();
+  async function ask(e?: React.FormEvent, text?: string) {
+    e?.preventDefault();
+    const q = (text ?? question).trim();
+    if (!q || loading) return;
+    if (text) setQuestion(text);
     setLoading(true);
     setError(null);
+    setCopied(false);
     try {
       const r = await fetch("/api/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question, diagnostic }),
+        body: JSON.stringify({ question: q, diagnostic }),
       });
       if (!r.ok) {
         const body = (await r.json().catch(() => ({}))) as { detail?: string };
@@ -131,27 +151,18 @@ export default function Home() {
 
   return (
     <main>
-      <header className="hero">
-        <div className="hero__portrait">
+      <header className="topbar">
+        <div className="topbar__portrait">
           <Major mood={mood} />
         </div>
-        <div className="hero__text">
-          <h1>Товарищ Майор</h1>
-          <p className="hero__motto">
-            Проверяет логи CRM.
-            <br />
-            Чего нет в хранилище — того не было.
-          </p>
+        <div className="topbar__main">
+          <div className="topbar__title">
+            <h1>Товарищ Майор</h1>
+            <span className="topbar__motto hand">Чего нет в хранилище — того не было.</span>
+          </div>
+          <Warehouse freshness={freshness} error={freshError} job={job} starting={starting} onLoad={startLoad} />
         </div>
       </header>
-
-      <Warehouse
-        freshness={freshness}
-        error={freshError}
-        job={job}
-        starting={starting}
-        onLoad={startLoad}
-      />
 
       <nav className="tabs">
         <button type="button" className={`tabs__tab ${tab === "ask" ? "tabs__tab--active" : ""}`} onClick={() => setTab("ask")}>
@@ -169,7 +180,7 @@ export default function Home() {
       {tab === "settings" && <SettingsTab />}
 
       {tab === "ask" && (<>
-      <form className="paper statement" onSubmit={ask}>
+      <form ref={formRef} className="paper statement" onSubmit={ask}>
         <label htmlFor="q" className="hand">
           Изложите суть вопроса, гражданин:
         </label>
@@ -183,6 +194,13 @@ export default function Home() {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.form?.requestSubmit();
           }}
         />
+        <div className="examples" aria-label="Частые вопросы">
+          {EXAMPLES.map((ex) => (
+            <button key={ex} type="button" className="chip" disabled={loading} onClick={() => void ask(undefined, ex)}>
+              {ex}
+            </button>
+          ))}
+        </div>
         <div className="statement__footer">
           <label className="check">
             <input
@@ -199,9 +217,10 @@ export default function Home() {
         </div>
       </form>
 
+      <section ref={answerRef} className="answer" aria-live="polite">
       {loading && <p className="status hand">Товарищ майор поднимает логи…</p>}
 
-      {error && (
+      {error && !loading && (
         <p className="paper status status--error">
           <b>Связь со штабом потеряна:</b> {error}
         </p>
@@ -219,6 +238,27 @@ export default function Home() {
             <div className="folder__answer">
               <pre className="report">{result.answer}</pre>
             </div>
+            <div className="folder__actions">
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(result.answer).then(() => setCopied(true));
+                }}
+              >
+                {copied ? "скопировано" : "скопировать доклад"}
+              </button>
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  formRef.current?.querySelector("textarea")?.focus();
+                }}
+              >
+                новый вопрос ↑
+              </button>
+            </div>
             <p className="folder__tools">
               {result.tools.length > 0 &&
                 `Поднято: ${result.tools.map((t) => TOOL_NAMES[t] ?? t).join(", ")} · `}
@@ -227,6 +267,7 @@ export default function Home() {
           </div>
         </article>
       )}
+      </section>
       </>)}
 
       <footer className="hand">Все вопросы фиксируются. Данные — из локального DWH.</footer>

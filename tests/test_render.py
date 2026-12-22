@@ -29,9 +29,30 @@ def test_pipeline_splits_attempts_on_create_and_error():
 
 def test_object_details_normal():
     text = render_combined([("get_object_details", {"guid": GUID}, DETAILS)])
-    assert "контрагент" in text
-    assert "CURRENT STATUS: Загружено" in text
-    assert "2 попыток" in text
+    assert text.startswith("Докладываю по делу: контрагент")
+    assert "Установлено: объект обработан, но по пути были нарушения." in text
+    assert "Последнее действие — «Загружено», 16.09.2026 09:00." in text
+    assert "4 события, 2 попытки, нарушений: 1." in text
+    assert "Попытка 1 (15.09.2026 10:00): Создание → ❌ Проверка" in text
+    assert "↳ поле ИНН: Контрольное число для ИНН" in text
+    assert "Попытка 2 (16.09.2026 09:00): Создание → Загружено ✅" in text
+    assert "Заключение: нарушения устранены" in text
+
+
+def test_object_details_clean_and_failed():
+    clean = dict(DETAILS, total_errors=0, error_summary=[], affected_fields=[],
+                 events_timeline=[EVENTS[2], EVENTS[3]], total_events=2)
+    text = render_combined([("get_object_details", {"guid": GUID}, clean)])
+    assert "нарушений не выявлено" in text and "1 попытка" in text
+    assert "Заключение: претензий к объекту нет. Дело закрыть." in text
+
+    failed = dict(DETAILS, events_timeline=EVENTS[:2], total_events=2)
+    text = render_combined([("get_object_details", {"guid": GUID}, failed)])
+    assert "Установлено: объект обработку НЕ прошёл." in text
+    assert "застрял на шаге «Проверка» (поле ИНН: Контрольное число для ИНН)" in text
+
+    text = render_combined([("get_object_details", {"guid": GUID}, {"error": "Объект не найден"})])
+    assert "В деле не значится" in text
 
 
 def test_object_details_diagnostic():

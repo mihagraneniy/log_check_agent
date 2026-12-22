@@ -16,11 +16,31 @@ from .common import (
 from .config import MAX_COMBO_ITEMS, MAX_EVENTS_SHOWN, WRAP_WIDTH
 
 
+def _plural(n, one, few, many):
+    """1 попытка, 2 попытки, 5 попыток."""
+    n = abs(int(n or 0))
+    if n % 10 == 1 and n % 100 != 11:
+        return one
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return few
+    return many
+
+
+def _dt(value):
+    """2026-11-30T16:27:06 -> 30.11.2026 16:27 (для протокола)."""
+    text = str(value or "")
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?", text)
+    if not m:
+        return text
+    y, mo, d, hh, mm = m.groups()
+    return f"{d}.{mo}.{y}" + (f" {hh}:{mm}" if hh else "")
+
+
 def render_status_overview(res):
     if "error" in res:
         return "Докладываю: " + res["error"]
     f = res.get("filters", {})
-    lines = [f"Докладываю: сводка по статусам {_period_str(f)}{_filters_str(f)}.",
+    lines = [f"Докладываю обстановку {_period_str(f)}{_filters_str(f)}.",
              f"Всего записей: {res['total_rows']} по {res['unique_objects']} уникальным объектам."]
     warn = _period_warning(f)
     if warn:
@@ -44,6 +64,15 @@ def render_status_overview(res):
             lines.append(f"      {mark} {g['status']} — {g['rows']} зап. ({g['objects']} об.)")
         lines.append("")
         lines.append("(число объектов суммируется по группам)")
+    total_obj = res.get("unique_objects", 0)
+    if total_obj:
+        if not e.get("rows"):
+            lines += ["", "Заключение: нарушений не выявлено."]
+        else:
+            e_obj = e.get("objects", 0)
+            lines += ["", f"Заключение: нарушения у {e_obj} из {total_obj} "
+                          f"{_plural(total_obj, 'объекта', 'объектов', 'объектов')} "
+                          f"({e_obj / total_obj * 100:.0f}%)."]
     return "\n".join(lines)
 
 
@@ -56,14 +85,14 @@ def render_top_errors(res):
     kind = "самые редкие" if rare else "самые частые"
     src = ("по незаполненным полям" if res.get("source") == "fields"
            else "по сообщениям из лога (path)")
-    lines = [f"Докладываю: {kind} ошибки ({src}) {_period_str(f)}{_filters_str(f)}."]
+    lines = [f"Докладываю: {kind} нарушения ({src}) {_period_str(f)}{_filters_str(f)}."]
     warn = _period_warning(f)
     if warn:
         lines.insert(1, warn)
 
     top = res.get("top") or []
     if not top:
-        lines.append("Ошибок не найдено.")
+        lines.append("Нарушений не выявлено.")
         return "\n".join(lines)
 
     distinct = res.get("distinct_errors", len(top))
@@ -88,6 +117,9 @@ def render_top_errors(res):
             parts = cb["combo"][:MAX_COMBO_ITEMS]
             tail = " + …" if len(cb["combo"]) > MAX_COMBO_ITEMS else ""
             lines.append(f"  • {' + '.join(parts)}{tail} — {cb['objects']} об.")
+    if not rare:
+        lines += ["", f"Заключение: главный нарушитель — «{top[0]['error']}», "
+                      f"{top[0]['objects']} об."]
     return "\n".join(lines)
 
 
@@ -110,7 +142,7 @@ def render_errors_summary(res):
         lines += ["", "Распределение по датам:"]
         lines += [f"  • {d} — {c} записей" for d, c in sorted(res["rows_by_date"].items())]
     if res.get("sample_guids"):
-        lines += ["", "Примеры объектов (можно запросить детали по guid):"]
+        lines += ["", "Фигуранты (пришлите guid — подниму дело):"]
         lines += [f"  • {g}" for g in res["sample_guids"][:5]]
     return "\n".join(lines)
 
@@ -165,6 +197,10 @@ def render_log_classification(res):
     if ex:
         lines += ["", "Примеры нераспознанных сообщений:"]
         lines += [f"  • {e}" for e in ex[:5]]
+    blocked = res.get("blocked_breakdown") or []
+    if res.get("objects_blocked") and blocked:
+        lines += ["", f"Заключение: заявка не создана по {res['objects_blocked']} об., "
+                      f"основная причина — «{blocked[0]['category']}»."]
     return "\n".join(lines)
 
 
@@ -263,67 +299,88 @@ def render_object_diagnostic(res):
     return "\n".join(lines)
 
 
+def _error_detail(ev):
+    """«поле ИНН: Контрольное число для ИНН» — суть нарушения на шаге."""
+    parts = []
+    if ev.get("field"):
+        parts.append(f"поле {ev['field']}")
+    detail = ev.get("message") or ev.get("place")
+    if detail:
+        parts.append(normalize_error_message(detail))
+    return ": ".join(parts)
+
+
 def render_object_details(res, mode="normal"):
+    """Дело объекта: что установлено, хронология попыток, заключение."""
     if mode == "diagnostic":
         return render_object_diagnostic(res)
     if "error" in res:
-        return "Докладываю: " + res["error"]
+        return "Докладываю: " + res["error"] + ". В деле не значится."
 
     events = res.get("events_timeline") or []
     attempts = build_processing_pipeline(events)
+    n_err = res.get("total_errors", 0) or 0
+    last_steps = attempts[-1].get("steps") if attempts else None
+    last = last_steps[-1] if last_steps else None
+    failed = last is not None and _event_severity(last) == "error"
 
-    # Статус последней попытки определяется по последнему событию
-    if attempts and attempts[-1].get("steps"):
-        last_event = attempts[-1]["steps"][-1]
-
-        if _event_severity(last_event) == "error":
-            last_attempt_status = "Ошибка"
-        else:
-            last_attempt_status = _event_label(last_event)
+    lines = [f"Докладываю по делу: {_single_noun(res.get('object_type'))} {res.get('guid')}.", ""]
+    if last is None:
+        lines.append("Установлено: событий обработки в логе не найдено.")
+        if res.get("status"):
+            lines.append(f"Статус в базе: «{res['status']}».")
     else:
-        last_attempt_status = res.get("status") or "Неизвестно"
+        if failed:
+            verdict = "обработку НЕ прошёл."
+        elif n_err:
+            verdict = "обработан, но по пути были нарушения."
+        else:
+            verdict = "обработан, нарушений не выявлено."
+        lines.append("Установлено: объект " + verdict)
+        when = _dt(last.get("t") or res.get("last_event"))
+        lines.append(f"Последнее действие — «{_event_label(last)}»" + (f", {when}." if when else "."))
+        n_ev = res.get("total_events", len(events)) or 0
+        span = ""
+        if res.get("first_event") and res.get("last_event"):
+            span = f"С {_dt(res['first_event'])} по {_dt(res['last_event'])}: "
+        lines.append(f"{span}{n_ev} {_plural(n_ev, 'событие', 'события', 'событий')}, "
+                     f"{len(attempts)} {_plural(len(attempts), 'попытка', 'попытки', 'попыток')}, "
+                     f"нарушений: {n_err}.")
 
-    lines = [
-        f"OBJECT: {_single_noun(res.get('object_type'))} {res.get('guid')}",
-        f"CURRENT STATUS: {last_attempt_status}",
-        f"DB ROWS: {res.get('db_rows', 0)} | PIPELINE EVENTS: {res.get('total_events', 0)} | ERROR EVENTS: {res.get('total_errors', 0)}",
-    ]
-    if res.get("first_event") or res.get("last_event"):
-        lines.append(f"Период событий: {res.get('first_event')} .. {res.get('last_event')}")
-    db_range = res.get("db_row_time_range") or []
-    if db_range:
-        lines.append(f"Время строк представления БД: {db_range[0]} .. {db_range[-1]}")
-
-    events = res.get("events_timeline") or []
-    if events:
-        attempts = build_processing_pipeline(events)
-        lines += ["", f"PIPELINE / ИСТОРИЯ ОБРАБОТКИ ({len(attempts)} попыток):"]
-        shown_attempts = attempts[-MAX_EVENTS_SHOWN:]
-        for attempt_no, attempt in enumerate(shown_attempts, 1):
-            t = str(attempt.get("timestamp") or "")[:19].replace("T", " ")
-            lines.append("")
-            lines.append(f"  Попытка {attempt_no}" + (f" — {t}" if t else ""))
-            steps = attempt.get("steps") or []
-            for step_no, ev in enumerate(steps):
-                severity = _event_severity(ev)
-                marker = "❌" if severity == "error" else ("✅" if severity in ("ok", "success") else "•")
-                label = _event_label(ev)
-                prefix = "    " if step_no == 0 else "      ↓ "
-                detail = ev.get("message") or ev.get("place")
-                line = f"{prefix}{marker} {label}"
-                if ev.get("field"):
-                    line += f" [поле: {ev['field']}]"
-                if detail:
-                    line += f" — {normalize_error_message(detail) if severity == 'error' else str(detail)}"
-                lines.append(line)
+    if attempts:
+        shown = attempts[-MAX_EVENTS_SHOWN:]
+        first_no = len(attempts) - len(shown) + 1
+        lines += ["", "Хронология:" if len(shown) == len(attempts)
+                  else f"Хронология (последние {len(shown)} из {len(attempts)} попыток):"]
+        for no, att in enumerate(shown, first_no):
+            steps = att.get("steps") or []
+            t = _dt(att.get("timestamp"))
+            chain = " → ".join(("❌ " if _event_severity(ev) == "error" else "") + _event_label(ev)
+                               for ev in steps)
+            ok = bool(steps) and _event_severity(steps[-1]) != "error"
+            lines.append(f"  Попытка {no}" + (f" ({t})" if t else "") + f": {chain}" + (" ✅" if ok else ""))
+            for ev in steps:
+                if _event_severity(ev) == "error" and _error_detail(ev):
+                    lines.append(f"      ↳ {_error_detail(ev)}")
 
     if res.get("error_summary"):
-        lines += ["", "Сводка ошибок:"]
-        lines += [f"  • {message} — {count} раз" for message, count in res["error_summary"][:10]]
+        lines += ["", "Нарушения:"]
+        lines += [f"  • {message} — {count} {_plural(count, 'раз', 'раза', 'раз')}"
+                  for message, count in res["error_summary"][:10]]
     if res.get("affected_fields"):
-        lines += ["", "Проблемные поля:"]
-        lines += [f"  • {field}" for field in res["affected_fields"]]
+        lines.append("Проблемные поля: " + ", ".join(res["affected_fields"]) + ".")
 
+    if last is not None:
+        if failed:
+            concl = f"объект застрял на шаге «{_event_label(last)}»"
+            if _error_detail(last):
+                concl += f" ({_error_detail(last)})"
+            concl += ". Исправить данные в источнике и отправить повторно."
+        elif n_err:
+            concl = "нарушения устранены, последняя попытка прошла. Дело можно закрывать."
+        else:
+            concl = "претензий к объекту нет. Дело закрыть."
+        lines += ["", "Заключение: " + concl]
     return "\n".join(lines)
 
 
