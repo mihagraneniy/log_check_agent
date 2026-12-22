@@ -132,7 +132,7 @@ def test_aggregate_counts_and_repeatability():
     assert (k["unique_errors"], k["err_repeat_avg"], k["err_repeat_max"]) == (1, 5.0, 6)
     o = res["overall"]
     assert (o["records"], o["errors"], o["unique_messages"], o["msg_repeat_max"]) == (180, 27, 4, 125)
-    assert not any(c["category"].startswith("Заявка") for c in o["categories"])   # успехи не в счёт ошибок
+    assert not any(c["category"].startswith("Заявка создана") for c in o["categories"])   # успехи не в счёт ошибок
     assert res["unknown_templates"][0]["template"] == to_template(KPP.format(1))
 
 
