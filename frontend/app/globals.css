@@ -71,7 +71,7 @@ main { max-width: 900px; margin: 0 auto; padding: 0 20px 56px; }
 .major--error { animation: rage 0.5s ease-in-out infinite; }
 .major__mustache--up { transform-origin: 100px 156px; animation: bristle 0.35s ease-in-out infinite alternate; }
 @keyframes rage { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-2px) rotate(-1deg); } 75% { transform: translateX(2px) rotate(1deg); } }
-@keyframes bristle { from { transform: scaleY(1); } to { transform: scaleY(1.12); } }
+@keyframes bristle { from { transform: rotate(-1.5deg); } to { transform: rotate(1.5deg); } }
 .major { display: block; width: 100%; height: auto; }
 .major--thinking .major__eyes { animation: read 1.1s ease-in-out infinite alternate; }
 .major__eyes { animation: blink 5s infinite; transform-origin: 100px 127px; }
