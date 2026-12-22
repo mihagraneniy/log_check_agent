@@ -1,0 +1,9 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# генерирует next dev
+AGENTS.md
+CLAUDE.md

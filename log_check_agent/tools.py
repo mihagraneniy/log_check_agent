@@ -1,0 +1,66 @@
+"""Инструменты агента (LangChain tools) поверх запросов к DWH.
+
+Модель видит только схемы и описания. Результат инструмента — dict из БД,
+ответ пользователю рендерится детерминированно (render.py), а не моделью.
+"""
+
+from typing import Annotated, Literal, Optional
+
+from langchain_core.tools import tool
+
+from . import crm_data
+
+DateArg = Annotated[Optional[str], "Дата в формате YYYY-MM-DD"]
+ObjectTypeArg = Annotated[
+    Optional[str],
+    "Тип объекта: Сделк, Контрагент, Физическ, Юридическ. Не указывать — все типы",
+]
+
+
+@tool
+def get_status_overview(date_from: DateArg = None, date_to: DateArg = None,
+                        object_type: ObjectTypeArg = None) -> dict:
+    """Сводка: сколько объектов CRM обработано успешно и с ошибкой, разбивка по типам объектов и статусам."""
+    return crm_data.get_status_overview(date_from, date_to, object_type)
+
+
+@tool
+def get_top_errors(
+    order: Annotated[Literal["desc", "asc"], "desc — самые частые ошибки, asc — самые редкие"] = "desc",
+    top_n: Annotated[int, "Сколько ошибок показать, 1–20"] = 10,
+    source: Annotated[Literal["fields", "messages"],
+                      "fields — незаполненные поля, messages — тексты ошибок из лога (path)"] = "fields",
+    date_from: DateArg = None,
+    date_to: DateArg = None,
+    object_type: ObjectTypeArg = None,
+    status: Annotated[Optional[str], "Фильтр по статусу, например «Ошибка»"] = None,
+) -> dict:
+    """Самые частые или самые редкие ошибки и их сочетания на одних и тех же объектах."""
+    return crm_data.get_top_errors(date_from, date_to, object_type, status,
+                                   order=order, top_n=top_n, source=source)
+
+
+@tool
+def get_crm_errors(date_from: DateArg = None, date_to: DateArg = None,
+                   object_type: ObjectTypeArg = None) -> dict:
+    """Записи со статусом «Ошибка» за период: сколько, по скольким объектам, какие поля не заполнены, по датам."""
+    return crm_data.get_crm_errors(date_from, date_to, object_type=object_type)
+
+
+@tool
+def classify_log_errors(date_from: DateArg = None, date_to: DateArg = None,
+                        object_type: ObjectTypeArg = None) -> dict:
+    """Разбор лога НСИ: сколько сообщений пришло, по скольким объектам созданы заявки, почему не созданы, какие ошибки. Слова «заявки», «сколько пришло», «классификация» — это он."""
+    return crm_data.classify_log_errors(date_from, date_to, object_type)
+
+
+@tool
+def get_object_details(
+    guid: Annotated[str, "guid объекта ровно как в сообщении пользователя"],
+) -> dict:
+    """Полный пайплайн обработки одного объекта по guid: все этапы из path, попытки, переходы и ошибки."""
+    return crm_data.get_object_details(guid)
+
+
+TOOLS = {t.name: t for t in (get_status_overview, get_top_errors, get_crm_errors,
+                             classify_log_errors, get_object_details)}
