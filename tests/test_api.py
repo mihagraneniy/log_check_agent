@@ -132,3 +132,13 @@ def test_settings_reject_unavailable(monkeypatch, tmp_path):
     r = client.put("/settings", json={"provider": "local"})
     assert r.status_code == 400 and "LOCAL_MODEL_PATH" in r.json()["detail"]
     assert client.put("/settings", json={"provider": "gpt"}).status_code == 422
+
+
+def test_api_prefix_and_webui():
+    """Фронт — статика с того же адреса: /api/* и корень отдаёт один процесс."""
+    client = TestClient(api.app)
+    assert client.get("/api/health").json() == {"status": "ok"}
+    assert client.get("/health").json() == {"status": "ok"}
+    r = client.get("/")
+    assert r.status_code == 200 and "Товарищ Майор" in r.text
+    assert client.get("/api/нет-такого").status_code == 404

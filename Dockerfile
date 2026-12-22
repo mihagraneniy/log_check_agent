@@ -1,4 +1,4 @@
-# API агента: FastAPI + LangChain + ETL догрузки + классификатор ошибок.
+# Агент целиком: FastAPI (API + собранный интерфейс из webui/) + LangChain + ETL + классификатор.
 # WITH_LOCAL=1 — ещё и llama-cpp-python для локальной GGUF (сборка дольше).
 #   docker compose build --build-arg WITH_LOCAL=0 api   — без локальной модели
 
@@ -11,6 +11,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     DATA_DIR=/app/data \
+    WEBUI_DIR=/app/webui \
     SETTINGS_FILE=/app/data/.agent_settings.json
 
 WORKDIR /app
@@ -32,6 +33,7 @@ RUN if [ "$WITH_LOCAL" = "1" ]; then \
  && mkdir -p /app/data && chown app /app/data
 
 COPY --chown=app log_check_agent/ log_check_agent/
+COPY --chown=app webui/ webui/
 
 USER app
 EXPOSE 8000

@@ -75,6 +75,10 @@ def main(argv=None):
     p.add_argument("--ask", metavar="ВОПРОС", help="задать один вопрос и выйти")
     p.add_argument("--check-llm", action="store_true",
                    help="проверить подключение к модели и поддержку tool calling")
+    p.add_argument("--check-env", action="store_true",
+                   help="проверить DWH, шару, модели и классификатор (ничего не меняет)")
+    p.add_argument("--no-llm-call", action="store_true",
+                   help="с --check-env: не дёргать LiteLLM запросом, только настройки")
     p.add_argument("--model", choices=("litellm", "local"), default=None,
                    help="модель: litellm или local (по умолчанию — выбранная в настройках фронта)")
     p.add_argument("-v", "--verbose", action="store_true", help="показывать вызовы инструментов")
@@ -84,6 +88,10 @@ def main(argv=None):
                         format="%(message)s")
     # Не светим HTTP-логи клиента (в них хост прокси)
     logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    if args.check_env:
+        from .envcheck import run as check_env
+        return check_env(call_llm=not args.no_llm_call)
 
     if args.check_llm:
         return check_llm(args.model)

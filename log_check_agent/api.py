@@ -1,13 +1,15 @@
 """HTTP API для фронтенда: один вопрос — один ответ, без истории диалога.
 
-Запуск: uvicorn log_check_agent.api:app --port 8000   (один воркер: состояние
+Запуск: run.cmd или uvicorn log_check_agent.api:app --port 8000   (один воркер: состояние
 догрузки живёт в процессе; --workers > 1 и --reload для прод-режима не подходят)
 """
 
 import logging
+import os
 import threading
 from datetime import date
 from functools import lru_cache
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -19,7 +21,25 @@ from . import settings
 
 log = logging.getLogger(__name__)
 
-app = FastAPI(title="log_check_agent", version="0.2.0")
+app = FastAPI(title="log_check_agent", version="0.3.0")
+
+
+class _ApiPrefix:
+    """/api/ask и /ask — одно и то же: фронт (статика с того же адреса) ходит на /api/*."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            p = scope["path"]
+            if p == "/api" or p.startswith("/api/"):
+                scope = {k: v for k, v in scope.items() if k != "raw_path"}
+                scope["path"] = p[4:] or "/"
+        await self.inner(scope, receive, send)
+
+
+app.add_middleware(_ApiPrefix)
 
 
 class AskRequest(BaseModel):
@@ -278,3 +298,14 @@ def errors_label_delete(template: str) -> dict:
     removed = store.delete_label(template)
     classifier.reload()
     return {"removed": removed}
+
+
+# ---------------- Веб-интерфейс ----------------
+# Статическая сборка фронта (frontend → npm run webui → webui/). Монтируется последней:
+# всё, что не API, — файлы интерфейса. В Docker путь задаёт WEBUI_DIR.
+WEBUI_DIR = os.getenv("WEBUI_DIR") or str(Path(__file__).resolve().parent.parent / "webui")
+if os.path.isfile(os.path.join(WEBUI_DIR, "index.html")):
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/", StaticFiles(directory=WEBUI_DIR, html=True), name="webui")
+else:
+    log.warning("Нет собранного интерфейса в %s — доступен только API", WEBUI_DIR)

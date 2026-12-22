@@ -1,7 +1,7 @@
 # Запуск на целевой машине:
 #   copy .env.example .env      — заполнить (DWH, LiteLLM, шара)
 #   docker compose up -d --build
-#   UI: http://localhost:3000
+#   http://localhost:3000 — интерфейс и API (/api/*, Swagger: /docs)
 #
 # Что лежит снаружи образов:
 #   том agent_data — разметка, модель классификатора, описания, выбор модели (переживает пересборку)
@@ -33,7 +33,7 @@ services:
       - ./certs:/certs:ro
       - ${CRM_LOGS_DIR:-./crm_logs}:/mnt/crm_logs:ro
     ports:
-      - "127.0.0.1:8000:8000"   # API наружу только локально (Swagger: /docs)
+      - "${WEB_PORT:-3000}:8000"
     healthcheck:
       test:
         - CMD
@@ -46,27 +46,6 @@ services:
       start_period: 15s
     restart: unless-stopped
 
-  web:
-    build: ./frontend
-    ports:
-      - "${WEB_PORT:-3000}:3000"
-    environment:
-      API_URL: http://api:8000
-      HOSTNAME: 0.0.0.0
-    depends_on:
-      api:
-        condition: service_healthy
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
-    restart: unless-stopped
 
 volumes:
   agent_data:

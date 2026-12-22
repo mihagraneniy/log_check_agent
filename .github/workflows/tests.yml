@@ -30,7 +30,9 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
-      - run: npm run build   # включает проверку типов TypeScript
+      - name: webui в репозитории собран из текущих исходников
+        run: node scripts/source-hash.mjs --check
+      - run: npm run build   # статический экспорт + проверка типов TypeScript
         env:
           NEXT_TELEMETRY_DISABLED: "1"
 
@@ -50,11 +52,42 @@ jobs:
       - name: Стек поднимается и отвечает
         run: |
           docker compose up -d --wait --wait-timeout 120
-          curl -fsS http://127.0.0.1:8000/health
-          curl -fsS http://127.0.0.1:3000/ > /dev/null
+          curl -fsS http://127.0.0.1:3000/health
+          curl -fsS http://127.0.0.1:3000/ | grep -q "Товарищ Майор"
           curl -fsS http://127.0.0.1:3000/api/settings
           docker compose exec -T api python -c "import llama_cpp, sklearn; print('ok')"
       - if: failure()
         run: docker compose logs --no-color
       - if: always()
         run: docker compose down -v
+
+  # Запуск без Docker на чистой Windows: run.cmd сам ставит Python через uv и зависимости
+  windows-run:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Первый запуск run.cmd -Check (Python через uv, как на машине без Python)
+        shell: pwsh
+        env:
+          LCA_FORCE_UV: "1"
+        run: |
+          Copy-Item .env.example .env
+          Add-Content .env "WITH_LOCAL=0"
+          cmd /c "run.cmd -Check -Background"
+          "check-env вернул $LASTEXITCODE (без DWH ожидаемо 1)"
+          if (-not (Test-Path .venv\Scripts\python.exe)) { throw "venv не создан" }
+          .venv\Scripts\python -c "import log_check_agent.api, sklearn; print('импорт ок')"
+          if ($LASTEXITCODE -ne 0) { throw "зависимости не встали" }
+      - name: Сервер отдаёт интерфейс и API
+        shell: pwsh
+        run: |
+          $p = Start-Process .venv\Scripts\python.exe -ArgumentList "-m","uvicorn","log_check_agent.api:app","--port","8000" -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            try { Invoke-WebRequest http://127.0.0.1:8000/health -UseBasicParsing | Out-Null; $ok = $true; break } catch { Start-Sleep 1 }
+          }
+          if (-not $ok) { throw "сервер не поднялся" }
+          $html = (Invoke-WebRequest http://127.0.0.1:8000/ -UseBasicParsing).Content
+          if ($html -notmatch "Товарищ Майор") { throw "нет интерфейса" }
+          Invoke-WebRequest http://127.0.0.1:8000/api/settings -UseBasicParsing | Select-Object -ExpandProperty Content
+          Stop-Process $p.Id

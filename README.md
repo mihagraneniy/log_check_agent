@@ -59,7 +59,35 @@ ETL перенесён из `agent/` (`dwh_utils`, дневная часть `lo
 
 Разметка, модель и описания лежат в `DATA_DIR` (по умолчанию `data/`, в `.gitignore`).
 
-## Запуск в Docker (целевая машина)
+## Запуск на рабочей машине (без Docker)
+
+Сервис работает под твоей учётной записью Windows, поэтому видит ту же шару и DWH, что и ты. Права админа, Docker и Node не нужны.
+
+```powershell
+git clone https://github.com/mihagraneniy/log_check_agent.git
+cd log_check_agent
+.\run.cmd
+```
+
+При первом запуске `run.cmd` создаст `.env` из шаблона и откроет его в Блокноте. Заполни `LITELLM_*`, `DWH_*` и `CRM_LOGS_ROOT` (обычный путь `\\сервер\...`) и запусти `run.cmd` ещё раз. Дальше скрипт сделает всё сам:
+
+1. найдёт Python 3.11+; если его нет, скачает [uv](https://github.com/astral-sh/uv), и тот поставит Python в `.tools\` внутри папки проекта: без админа и без изменения PATH;
+2. создаст `.venv` и поставит зависимости. При следующих запусках он ставит их заново, только если поменялись `requirements*.txt`;
+3. проверит окружение: DWH, шару, LiteLLM, локальную модель и классификатор;
+4. запустит сервер и откроет http://localhost:8000. Остановить сервер — Ctrl+C.
+
+| Команда | Что делает |
+|---|---|
+| `run.cmd` | подготовить, проверить, запустить |
+| `run.cmd -Check` | только проверка окружения |
+| `run.cmd -Install` | автозапуск при входе в Windows (Планировщик заданий, без админа), логи в `logs\server.log` |
+| `run.cmd -Uninstall` | убрать автозапуск |
+
+Что задаётся в `.env` для этого режима: `PORT` (по умолчанию 8000), `HOST` (по умолчанию `127.0.0.1`; `0.0.0.0` открывает интерфейс коллегам по сети), `WITH_LOCAL=0` (не ставить llama-cpp-python). Локальная модель ставится только из готового колеса. Если под твою версию Python колеса нет, `run.cmd` предупредит об этом и продолжит работу без локальной модели.
+
+Разметка, модель классификатора и описания лежат в `data\` в папке проекта. Обновление: `git pull`, затем `run.cmd`.
+
+## Запуск в Docker
 
 Нужен Docker с Linux-контейнерами (на Windows — Docker Desktop или Docker Engine в WSL2).
 
@@ -70,13 +98,13 @@ copy .env.example .env      # заполнить LITELLM_*, DWH_*, блок Dock
 docker compose up -d --build
 ```
 
-UI: http://localhost:3000, API для проверки: http://localhost:8000/docs (снаружи машины API не виден).
+Интерфейс и API: http://localhost:3000 (Swagger: /docs). Порт меняется через `WEB_PORT`.
 
 Что проверить после запуска:
 
 ```powershell
 docker compose ps                                              # оба сервиса healthy
-docker compose exec api python -m log_check_agent --check-llm   # LiteLLM отвечает, tool calling есть
+docker compose exec api python -m log_check_agent --check-env   # DWH, шара, модели, классификатор
 ```
 
 На странице вверху должна быть актуальность DWH (raw/stg с датами). Если вместо дат «хранилище недоступно», значит, контейнер не достаёт до DWH: проверьте `DWH_HOST`. Хост должен резолвиться и быть доступен изнутри Docker, `localhost` там — сам контейнер.
@@ -120,12 +148,13 @@ git pull
 docker compose up -d --build
 ```
 
-## Запуск без Docker (разработка)
+## Разработка
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\pip install -r requirements-dev.txt
 copy .env.example .env   # заполнить LITELLM_* и DWH_*
+.venv\Scripts\python -m log_check_agent --check-env   # DWH, шара, модели, классификатор
 .venv\Scripts\python -m log_check_agent --check-llm   # модель отвечает? tool calling работает?
 .venv\Scripts\python -m log_check_agent               # чат
 .venv\Scripts\python -m log_check_agent --ask "ошибки по контрагентам за сентябрь 2026"
@@ -135,14 +164,15 @@ copy .env.example .env   # заполнить LITELLM_* и DWH_*
 
 ### Веб-интерфейс
 
-Фронт взят из rag_study_project, вкладки загрузки документов в нём нет. Он работает в режиме «вопрос — ответ», история между вопросами не хранится.
+Фронт (Next.js, `frontend/`) собирается в статику `webui/`, и её отдаёт сам FastAPI вместе с API: `/api/*` и `/*` — один и тот же процесс. Папка `webui/` лежит в репозитории, поэтому на рабочей машине Node не нужен.
 
 ```powershell
-.venv\Scripts\uvicorn log_check_agent.api:app --port 8000   # API: /ask, /freshness, /load, /health
-cd frontend; npm ci; npm run dev                            # UI: http://localhost:3000
+.venv\Scripts\uvicorn log_check_agent.api:app --port 8000   # API + собранный интерфейс
+cd frontend; npm ci; npm run dev                            # разработка UI: http://localhost:3000, /api → API_URL
+cd frontend; npm run webui                                  # после правок фронта: пересобрать webui/ и закоммитить
 ```
 
-Фронт проксирует `/api/*` на адрес из `API_URL` (по умолчанию `http://localhost:8000`).
+CI проверяет, что `webui/` собран из текущих исходников фронта.
 
 Из Jupyter:
 
@@ -157,7 +187,9 @@ print(agent.ask("сколько заявок создано по физлица�
 - `log_check_agent/agent.py` — цикл агента
 - `log_check_agent/api.py` — FastAPI для фронта (/ask, /freshness, /load, /settings, /errors)
 - `log_check_agent/etl/` — актуальность DWH и фоновая догрузка
-- `frontend/` — Next.js UI
+- `frontend/` — Next.js UI (исходники), `webui/` — его сборка, которую отдаёт API
+- `run.cmd`, `run.ps1` — запуск без Docker
+- `log_check_agent/envcheck.py` — проверка окружения (`--check-env`)
 - `log_check_agent/tools.py` — LangChain-инструменты
 - `log_check_agent/llm.py` — сборка модели: `ChatOpenAI` поверх LiteLLM или локальная
 - `log_check_agent/local_llm.py`, `text_prompt.py` — локальная GGUF и её TOOL-промпт
