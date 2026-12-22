@@ -2,6 +2,7 @@
 #
 #   run.cmd                — подготовить окружение (при первом запуске), проверить и запустить
 #   run.cmd -Check         — только проверить окружение
+#   run.cmd -Prepare       — только подготовить .venv и зависимости (так стартует F5 в VS Code)
 #   run.cmd -Install       — автозапуск при входе в Windows (Планировщик, без прав админа)
 #   run.cmd -Uninstall     — убрать автозапуск
 #
@@ -10,6 +11,7 @@
 
 param(
     [switch]$Check,
+    [switch]$Prepare,
     [switch]$Install,
     [switch]$Uninstall,
     [switch]$Background
@@ -163,6 +165,7 @@ if ($saved -ne $hashText) {
     }
     Set-Content $hashFile $hashText
 }
+if ($Prepare) { Write-Host "Окружение готово: $Py"; exit 0 }
 
 # ---------- проверка ----------
 Write-Step "Проверка окружения"
