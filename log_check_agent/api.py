@@ -1,6 +1,6 @@
 """HTTP API для фронтенда: один вопрос — один ответ, без истории диалога.
 
-Запуск: run.cmd или uvicorn log_check_agent.api:app --port 8000   (один воркер: состояние
+Запуск: F5 в VS Code или uvicorn log_check_agent.api:app --port 8000   (один воркер: состояние
 догрузки живёт в процессе; --workers > 1 и --reload для прод-режима не подходят)
 """
 

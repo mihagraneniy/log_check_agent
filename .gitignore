@@ -25,6 +25,4 @@ crm_logs/*
 !certs/.gitkeep
 !crm_logs/.gitkeep
 
-# Запуск без Docker
-logs/
 .tools/

@@ -1,10 +1,9 @@
 {
-  // F5 — сервер под отладчиком: точки останова в log_check_agent/*.py работают,
-  // браузер откроется сам. Перед стартом run.cmd -Prepare готовит .venv (первый раз — пару минут).
+  // F5 — подготовить окружение (первый раз пару минут) и запустить агента; браузер откроется сам.
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Агент: сервер + интерфейс",
+      "name": "Запустить агента",
       "type": "debugpy",
       "request": "launch",
       "python": "${workspaceFolder}/.venv/Scripts/python.exe",
@@ -12,37 +11,12 @@
       "args": ["log_check_agent.api:app", "--host", "127.0.0.1", "--port", "8000", "--workers", "1"],
       "cwd": "${workspaceFolder}",
       "env": { "PYTHONUTF8": "1" },
-      "justMyCode": true,
-      "preLaunchTask": "Подготовить окружение",
+      "preLaunchTask": "Подготовка",
       "serverReadyAction": {
         "pattern": "Uvicorn running on (https?://\\S+)",
         "uriFormat": "%s",
         "action": "openExternally"
       }
-    },
-    {
-      "name": "Агент: чат в терминале",
-      "type": "debugpy",
-      "request": "launch",
-      "python": "${workspaceFolder}/.venv/Scripts/python.exe",
-      "module": "log_check_agent",
-      "args": ["-v"],
-      "cwd": "${workspaceFolder}",
-      "env": { "PYTHONUTF8": "1" },
-      "console": "integratedTerminal",
-      "preLaunchTask": "Подготовить окружение"
-    },
-    {
-      "name": "Проверка окружения",
-      "type": "debugpy",
-      "request": "launch",
-      "python": "${workspaceFolder}/.venv/Scripts/python.exe",
-      "module": "log_check_agent",
-      "args": ["--check-env"],
-      "cwd": "${workspaceFolder}",
-      "env": { "PYTHONUTF8": "1" },
-      "console": "integratedTerminal",
-      "preLaunchTask": "Подготовить окружение"
     }
   ]
 }

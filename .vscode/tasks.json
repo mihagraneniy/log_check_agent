@@ -1,58 +1,13 @@
 {
-  // Terminal → Run Task… (или Ctrl+Shift+P → Tasks: Run Task)
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Подготовить окружение",
+      "label": "Подготовка",
       "type": "process",
       "command": "powershell.exe",
-      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/run.ps1", "-Prepare"],
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/.vscode/prepare.ps1"],
       "options": { "cwd": "${workspaceFolder}" },
       "presentation": { "reveal": "always", "panel": "shared", "clear": true },
-      "problemMatcher": []
-    },
-    {
-      "label": "Запустить (как run.cmd)",
-      "type": "process",
-      "command": "powershell.exe",
-      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/run.ps1"],
-      "options": { "cwd": "${workspaceFolder}" },
-      "presentation": { "reveal": "always", "panel": "dedicated" },
-      "problemMatcher": []
-    },
-    {
-      "label": "Проверить окружение",
-      "type": "process",
-      "command": "powershell.exe",
-      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}/run.ps1", "-Check"],
-      "options": { "cwd": "${workspaceFolder}" },
-      "presentation": { "reveal": "always", "panel": "shared", "clear": true },
-      "problemMatcher": []
-    },
-    {
-      "label": "Тесты",
-      "type": "process",
-      "command": "${workspaceFolder}/.venv/Scripts/python.exe",
-      "args": ["-m", "pytest", "-q"],
-      "options": { "cwd": "${workspaceFolder}" },
-      "dependsOn": "Установить dev-зависимости",
-      "group": { "kind": "test", "isDefault": true },
-      "problemMatcher": []
-    },
-    {
-      "label": "Установить dev-зависимости",
-      "type": "process",
-      "command": "${workspaceFolder}/.venv/Scripts/python.exe",
-      "args": ["-m", "pip", "install", "-q", "-r", "requirements-dev.txt"],
-      "options": { "cwd": "${workspaceFolder}" },
-      "dependsOn": "Подготовить окружение",
-      "problemMatcher": []
-    },
-    {
-      "label": "Пересобрать интерфейс (webui)",
-      "type": "shell",
-      "command": "npm ci; npm run webui",
-      "options": { "cwd": "${workspaceFolder}/frontend" },
       "problemMatcher": []
     }
   ]

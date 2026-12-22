@@ -61,20 +61,20 @@ jobs:
       - if: always()
         run: docker compose down -v
 
-  # Запуск без Docker на чистой Windows: run.cmd сам ставит Python через uv и зависимости
+  # Подготовка F5 (.vscode/prepare.ps1) на чистой Windows: Python через uv, зависимости, сервер
   windows-run:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Первый запуск run.cmd -Check (Python через uv, как на машине без Python)
+      - name: Подготовка, как перед F5 (Python через uv, как на машине без Python)
         shell: pwsh
         env:
           LCA_FORCE_UV: "1"
         run: |
           Copy-Item .env.example .env
           Add-Content .env "WITH_LOCAL=0"
-          cmd /c "run.cmd -Check -Background"
-          "check-env вернул $LASTEXITCODE (без DWH ожидаемо 1)"
+          powershell -NoProfile -ExecutionPolicy Bypass -File .vscode/prepare.ps1
+          if ($LASTEXITCODE -ne 0) { throw "подготовка упала" }
           if (-not (Test-Path .venv\Scripts\python.exe)) { throw "venv не создан" }
           .venv\Scripts\python -c "import log_check_agent.api, sklearn; print('импорт ок')"
           if ($LASTEXITCODE -ne 0) { throw "зависимости не встали" }
