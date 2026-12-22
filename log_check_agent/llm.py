@@ -1,17 +1,16 @@
-"""Модель через LiteLLM-прокси: OpenAI-совместимый API, поэтому ChatOpenAI."""
-
-from langchain_openai import ChatOpenAI
+"""Сборка чат-модели по выбранному провайдеру: LiteLLM-прокси или локальная GGUF."""
 
 from . import config
 
 
-def build_llm():
-    missing = [name for name, value in (("LITELLM_BASE_URL", config.LITELLM_BASE_URL),
-                                        ("LITELLM_API_KEY", config.LITELLM_API_KEY))
-               if not value]
-    if missing:
-        raise RuntimeError("Не заданы переменные окружения: " + ", ".join(missing)
-                           + " (см. .env.example)")
+def build_litellm():
+    from langchain_openai import ChatOpenAI
+
+    from .settings import litellm_status
+
+    ok, reason = litellm_status()
+    if not ok:
+        raise RuntimeError(f"LiteLLM недоступен: {reason} (см. .env.example)")
 
     kwargs = {}
     if config.LLM_CA_BUNDLE:
@@ -28,3 +27,14 @@ def build_llm():
         max_retries=1,
         **kwargs,
     )
+
+
+def build_llm(provider=None):
+    """provider: "litellm" | "local"; по умолчанию — выбранный в настройках."""
+    from .settings import get_provider
+
+    provider = provider or get_provider()
+    if provider == "local":
+        from .local_llm import build_local_llm
+        return build_local_llm()
+    return build_litellm()

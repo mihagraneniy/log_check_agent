@@ -4,6 +4,8 @@ import argparse
 import logging
 import sys
 
+from langchain_core.messages import HumanMessage
+
 EXAMPLES = (
     "  • ошибки по контрагентам за сентябрь 2026",
     "  • сколько заявок создано по физлицам за октябрь 2026",
@@ -12,12 +14,16 @@ EXAMPLES = (
 )
 
 
-def check_llm():
+def check_llm(provider=None):
     """Проверка, что модель за прокси отвечает и умеет вызывать инструменты."""
     from .llm import build_llm
     from .tools import TOOLS
 
-    llm = build_llm()
+    llm = build_llm(provider)
+    if not getattr(llm, "supports_native_tools", True):
+        print("Локальная модель: нативного tool calling нет, агент работает на TOOL-строках и regex-фолбэке.")
+        print("Модель отвечает:", (llm.invoke([HumanMessage("Ответь одним словом: работаешь?")]).content or "").strip()[:200])
+        return 0
     reply = llm.invoke("Ответь одним словом: работаешь?")
     print("Модель отвечает:", (reply.content or "").strip()[:200])
     reply = llm.bind_tools(list(TOOLS.values())).invoke(
@@ -69,6 +75,8 @@ def main(argv=None):
     p.add_argument("--ask", metavar="ВОПРОС", help="задать один вопрос и выйти")
     p.add_argument("--check-llm", action="store_true",
                    help="проверить подключение к модели и поддержку tool calling")
+    p.add_argument("--model", choices=("litellm", "local"), default=None,
+                   help="модель: litellm или local (по умолчанию — выбранная в настройках фронта)")
     p.add_argument("-v", "--verbose", action="store_true", help="показывать вызовы инструментов")
     args = p.parse_args(argv)
 
@@ -78,10 +86,11 @@ def main(argv=None):
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
     if args.check_llm:
-        return check_llm()
+        return check_llm(args.model)
 
     from .agent import CrmAgent
-    agent = CrmAgent(mode="diagnostic" if args.diag else "normal")
+    from .llm import build_llm
+    agent = CrmAgent(llm=build_llm(args.model), mode="diagnostic" if args.diag else "normal")
     if args.ask:
         print(agent.ask(args.ask))
         return 0

@@ -28,4 +28,4 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
   }
 }
 
-export { proxy as DELETE, proxy as GET, proxy as POST };
+export { proxy as DELETE, proxy as GET, proxy as POST, proxy as PUT };

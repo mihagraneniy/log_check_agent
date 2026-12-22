@@ -23,6 +23,18 @@ LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.2"))
 # Путь к корпоративному корневому сертификату, если прокси на внутреннем CA
 LLM_CA_BUNDLE = os.getenv("LLM_CA_BUNDLE", "").strip()
 
+# ---------------- Локальная модель (GGUF через llama_cpp, как в crm_cli) ----------------
+LOCAL_MODEL_PATH = os.getenv("LOCAL_MODEL_PATH", "").strip()
+LOCAL_N_CTX = _int_env("LOCAL_N_CTX", 8192)
+LOCAL_N_GPU_LAYERS = _int_env("LOCAL_N_GPU_LAYERS", 0)     # -1 — все слои на GPU
+LOCAL_N_THREADS = _int_env("LOCAL_N_THREADS", os.cpu_count() or 4)
+LOCAL_MAX_TOKENS = _int_env("LOCAL_MAX_TOKENS", 512)
+
+# ---------------- Выбор модели ----------------
+# litellm | local. Выбор с фронта сохраняется в SETTINGS_FILE и переживает перезапуск.
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "litellm").strip().lower()
+SETTINGS_FILE = os.getenv("SETTINGS_FILE", ".agent_settings.json").strip()
+
 # ---------------- Лимиты агента ----------------
 MAX_TOOL_CALLS = 4            # максимум запросов к БД на один вопрос
 MAX_HISTORY_MESSAGES = 10     # сколько последних сообщений держать в контексте

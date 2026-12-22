@@ -39,7 +39,7 @@ def offline(monkeypatch):
     runner = FakeRunner()
     monkeypatch.setattr(api, "_freshness", lambda: FRESH)
     monkeypatch.setattr(catchup, "runner", runner)
-    monkeypatch.setattr(api, "_llm", lambda: FakeLLM(AIMessage(content="")))
+    monkeypatch.setattr(api, "_llm", lambda *a: FakeLLM(AIMessage(content="")))
     monkeypatch.setattr(crm_data, "get_crm_errors", lambda *a, **k: {
         "filters": {}, "total_rows": 0, "message": "записей не найдено"})
     return runner
@@ -69,7 +69,7 @@ def test_ask_beyond_stg_starts_catchup(offline, monkeypatch):
 
 def test_ask_without_history_between_requests(monkeypatch):
     llm = FakeLLM(AIMessage(content=""))
-    monkeypatch.setattr(api, "_llm", lambda: llm)
+    monkeypatch.setattr(api, "_llm", lambda *a: llm)
     client = TestClient(api.app)
     client.post("/ask", json={"question": "Привет"})
     seen = []
@@ -97,3 +97,38 @@ def test_freshness_db_down(monkeypatch):
 
 def test_empty_question_rejected():
     assert TestClient(api.app).post("/ask", json={"question": ""}).status_code == 422
+
+
+def test_settings_switch_and_persist(monkeypatch, tmp_path):
+    from log_check_agent import config, settings
+    monkeypatch.setattr(config, "SETTINGS_FILE", str(tmp_path / "s.json"))
+    monkeypatch.setattr(settings, "_provider", None)
+    monkeypatch.setattr(config, "LITELLM_BASE_URL", "https://proxy/v1")
+    monkeypatch.setattr(config, "LITELLM_API_KEY", "k")
+    model = tmp_path / "m.gguf"
+    model.write_bytes(b"x")
+    monkeypatch.setattr(config, "LOCAL_MODEL_PATH", str(model))
+    import log_check_agent.local_llm as local_llm
+    monkeypatch.setattr(local_llm, "local_status", lambda: (True, None))
+
+    client = TestClient(api.app)
+    assert client.get("/settings").json()["provider"] == "litellm"
+    body = client.put("/settings", json={"provider": "local"}).json()
+    assert body["provider"] == "local"
+    # выбор пережил «перезапуск» (сброс кеша в памяти)
+    monkeypatch.setattr(settings, "_provider", None)
+    assert settings.get_provider() == "local"
+    r = client.post("/ask", json={"question": "ошибки за 15.09.2026"}).json()
+    assert r["provider"] == "local" and r["model"] == "m.gguf"
+
+
+def test_settings_reject_unavailable(monkeypatch, tmp_path):
+    from log_check_agent import config, settings
+    import log_check_agent.local_llm as local_llm
+    monkeypatch.setattr(config, "SETTINGS_FILE", str(tmp_path / "s.json"))
+    monkeypatch.setattr(settings, "_provider", None)
+    monkeypatch.setattr(local_llm, "local_status", lambda: (False, "не задан LOCAL_MODEL_PATH"))
+    client = TestClient(api.app)
+    r = client.put("/settings", json={"provider": "local"})
+    assert r.status_code == 400 and "LOCAL_MODEL_PATH" in r.json()["detail"]
+    assert client.put("/settings", json={"provider": "gpt"}).status_code == 422

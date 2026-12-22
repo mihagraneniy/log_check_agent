@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Major, { type Mood } from "./Major";
 import type { AskResponse, Freshness, LoadJob } from "./types";
+import SettingsPanel from "./SettingsPanel";
 import Warehouse from "./Warehouse";
 
 const POLL_MS = 1500;
@@ -110,7 +111,10 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question, diagnostic }),
       });
-      if (!r.ok) throw new Error(`штаб ответил кодом ${r.status}`);
+      if (!r.ok) {
+        const body = (await r.json().catch(() => ({}))) as { detail?: string };
+        throw new Error(body.detail ?? `штаб ответил кодом ${r.status}`);
+      }
       const res = (await r.json()) as AskResponse;
       setResult(res);
       if (res.load_started) void loadFreshness(); // покажет прогресс догрузки
@@ -137,6 +141,8 @@ export default function Home() {
           </p>
         </div>
       </header>
+
+      <SettingsPanel />
 
       <Warehouse
         freshness={freshness}
@@ -196,11 +202,11 @@ export default function Home() {
             <div className="folder__answer">
               <pre className="report">{result.answer}</pre>
             </div>
-            {result.tools.length > 0 && (
-              <p className="folder__tools">
-                Поднято: {result.tools.map((t) => TOOL_NAMES[t] ?? t).join(", ")}
-              </p>
-            )}
+            <p className="folder__tools">
+              {result.tools.length > 0 &&
+                `Поднято: ${result.tools.map((t) => TOOL_NAMES[t] ?? t).join(", ")} · `}
+              Модель: {result.provider === "local" ? "локальная" : "LiteLLM"} ({result.model})
+            </p>
           </div>
         </article>
       )}

@@ -40,6 +40,7 @@ from .guards import (
 )
 from .periods import enrich_args
 from .render import render_combined
+from .text_prompt import TEXT_TOOLS_PROMPT
 from .tools import TOOLS
 
 log = logging.getLogger(__name__)
@@ -117,7 +118,10 @@ class CrmAgent:
             from .llm import build_llm
             llm = build_llm()
         self.llm = llm
-        self.planner = llm.bind_tools(list(TOOLS.values()))
+        # Локальная GGUF нативный tool calling не держит: для неё текстовый промпт
+        # со строками «TOOL: {...}» из crm_cli, разбор — parse_tool_calls
+        self.native_tools = getattr(llm, "supports_native_tools", True)
+        self.planner = llm.bind_tools(list(TOOLS.values())) if self.native_tools else llm
         self.mode = mode
         self.history = []
         self.last_executed = []   # [(инструмент, аргументы, результат)] последнего ответа
@@ -142,6 +146,8 @@ class CrmAgent:
 
     # ---------------- Контекст ----------------
     def _system(self):
+        if not self.native_tools:
+            return SystemMessage(TEXT_TOOLS_PROMPT)
         return SystemMessage(SYSTEM_PROMPT.format(today=date.today().isoformat()))
 
     def _remember(self, user_input, answer):

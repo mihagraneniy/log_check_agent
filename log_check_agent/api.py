@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from .agent import CrmAgent
 from .etl import catchup
 from .etl.freshness import stale_for
+from . import settings
 
 log = logging.getLogger(__name__)
 
@@ -32,16 +33,19 @@ class AskResponse(BaseModel):
     grounded: bool             # ответ собран из данных хранилища без ошибок
     notice: str | None = None  # предупреждение об актуальности данных
     load_started: bool = False # по вопросу запущена догрузка
+    provider: str = "litellm"  # какой моделью отвечали: litellm | local
+    model: str = ""
 
 
 class LoadRequest(BaseModel):
     date_to: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
-@lru_cache(maxsize=1)
-def _llm():
+@lru_cache(maxsize=2)
+def _llm(provider):
+    """Модель на провайдера кешируется: локальная GGUF грузится один раз."""
     from .llm import build_llm
-    return build_llm()
+    return build_llm(provider)
 
 
 def _freshness():
@@ -98,7 +102,12 @@ def health() -> dict:
 @app.post("/ask")
 def ask(req: AskRequest) -> AskResponse:
     # Новый агент на каждый запрос: истории между вопросами нет
-    agent = CrmAgent(llm=_llm(), mode="diagnostic" if req.diagnostic else "normal")
+    provider = settings.get_provider()
+    try:
+        llm = _llm(provider)
+    except RuntimeError as e:      # модель не настроена — понятный ответ фронту
+        raise HTTPException(503, str(e)) from None
+    agent = CrmAgent(llm=llm, mode="diagnostic" if req.diagnostic else "normal")
     answer = agent.ask(req.question)
     executed = agent.last_executed
     notice, started = _check_and_load(executed)
@@ -110,6 +119,8 @@ def ask(req: AskRequest) -> AskResponse:
             isinstance(res, dict) and "error" in res for _, _, res in executed),
         notice=notice,
         load_started=started,
+        provider=provider,
+        model=settings.model_label(provider),
     )
 
 
@@ -139,3 +150,22 @@ def load_start(req: LoadRequest | None = None) -> dict:
     except Exception:  # noqa: BLE001 — причина уже записана в статус задачи
         return {"job": catchup.runner.status()}
     return {"job": job}
+
+
+class SettingsRequest(BaseModel):
+    provider: str = Field(pattern=r"^(litellm|local)$")
+
+
+@app.get("/settings")
+def get_settings() -> dict:
+    """Текущая модель и какие доступны (с причиной, если нет)."""
+    return settings.describe()
+
+
+@app.put("/settings")
+def put_settings(req: SettingsRequest) -> dict:
+    info = {p["id"]: p for p in settings.describe()["providers"]}[req.provider]
+    if not info["available"]:
+        raise HTTPException(400, f"{info['title']}: {info['reason']}")
+    settings.set_provider(req.provider)
+    return settings.describe()

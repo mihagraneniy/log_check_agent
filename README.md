@@ -11,6 +11,18 @@
 4. Что модель не запросила, добирает regex-фолбэк. Он же отвечает, если модель недоступна.
 5. Отчёт собирается из данных БД по шаблону. Цифры в нём пишет не модель.
 
+## Выбор модели
+
+Модель выбирается в настройках фронта, кнопка «⚙ Модель». Выбор хранится в `.agent_settings.json` и сохраняется после перезапуска. Начальное значение задаёт `LLM_PROVIDER`.
+
+| | LiteLLM | Локальная |
+|---|---|---|
+| Что это | прокси, `LITELLM_MODEL` | GGUF через llama_cpp, `LOCAL_MODEL_PATH` (как в crm_cli) |
+| Вызов инструментов | нативный (`bind_tools`) | строки `TOOL: {...}` по промпту из crm_cli |
+| Установка | `requirements.txt` | плюс `pip install -r requirements-local.txt` |
+
+В обоих режимах недобранные запросы закрывает regex-фолбэк, а отчёт собирается из данных БД. Если модель недоступна, в настройках видна причина, и выбрать её нельзя. Локальная модель загружается один раз, при первом вопросе, и вызывается по одному запросу за раз. В CLI модель выбирается флагом `--model litellm|local`.
+
 ## Актуальность и догрузка DWH
 
 Цепочка: шара `<CRM_LOGS_ROOT>\ГГГГ\ГГГГ-ММ\ГГГГ-ММ-ДД\*.csv` → `raw.crm_logs_raw` → `stg.crm_log_events` → view `stg.v_crm_object_status`.
@@ -73,7 +85,9 @@ print(agent.ask("сколько заявок создано по физлица�
 - `log_check_agent/etl/` — актуальность DWH и фоновая догрузка
 - `frontend/` — Next.js UI
 - `log_check_agent/tools.py` — LangChain-инструменты
-- `log_check_agent/llm.py` — `ChatOpenAI` поверх LiteLLM
+- `log_check_agent/llm.py` — сборка модели: `ChatOpenAI` поверх LiteLLM или локальная
+- `log_check_agent/local_llm.py`, `text_prompt.py` — локальная GGUF и её TOOL-промпт
+- `log_check_agent/settings.py` — выбор модели (GET/PUT /settings)
 - `log_check_agent/crm_data.py` — SQL и правила классификации лога
 - `log_check_agent/render.py` — шаблоны отчётов
 - `log_check_agent/periods.py` — разбор дат и периодов

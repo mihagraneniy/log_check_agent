@@ -6,6 +6,8 @@ export type AskResponse = {
   grounded: boolean; // ответ собран из данных хранилища без ошибок
   notice: string | null; // предупреждение об актуальности данных
   load_started: boolean; // по вопросу запущена догрузка
+  provider: "litellm" | "local";
+  model: string; // какой моделью отвечали
 };
 
 // GET /freshness — крайние даты загрузки (ingest_date) в локальном DWH
@@ -53,4 +55,21 @@ export type LoadJob = {
   error?: string | null;
   stages: LoadStage[];
   days: LoadDay[];
+};
+
+// GET/PUT /settings — выбор модели
+export type ProviderId = "litellm" | "local";
+
+export type ProviderInfo = {
+  id: ProviderId;
+  title: string;
+  model: string;
+  available: boolean;
+  reason: string | null; // почему недоступна
+  note: string;
+};
+
+export type Settings = {
+  provider: ProviderId;
+  providers: ProviderInfo[];
 };
