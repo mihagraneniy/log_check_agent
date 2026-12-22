@@ -6,7 +6,7 @@ EVENTS = [
     {"t": "2026-09-15T10:00:00", "event": "Создание", "severity": "info"},
     {"t": "2026-09-15T10:00:00", "event": "Проверка", "field": "ИНН",
      "message": "Ошибка при вызове метода контекста {Модуль(12)}: Контрольное число для ИНН",
-     "severity": "error", "_row_index": 1, "_path_index": 2},
+     "severity": "error", "_ingest_date": "2026-09-15", "_src_row": 7},
     {"t": "2026-09-16T09:00:00", "event": "Создание", "severity": "info"},
     {"t": "2026-09-16T09:00:01", "event": "Загружено", "severity": "ok"},
 ]
@@ -59,7 +59,7 @@ def test_object_details_diagnostic():
     text = render_combined([("get_object_details", {"guid": GUID}, DETAILS)], mode="diagnostic")
     assert text.startswith("OBJECT DIAGNOSTICS")
     assert "MISSING_FIELDS:" in text and "КПП" in text
-    assert "row=1/2" in text
+    assert "src=2026-09-15#7" in text
 
 
 def test_combined_sections_and_not_found():

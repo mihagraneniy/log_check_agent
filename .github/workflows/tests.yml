@@ -7,6 +7,16 @@ on:
 jobs:
   pytest:
     runs-on: ubuntu-latest
+    # Настоящий Postgres: SQL агента проверяется сквозным тестом tests/test_sql_pg.py
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: dwh
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,9 +26,18 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: python -m compileall -q log_check_agent
       - name: pytest (упавшие тесты — в аннотациях, их видно без входа в GitHub)
+        env:
+          DWH_TEST: "1"
+          DWH_USER: postgres
+          DWH_PASSWORD: test
+          DWH_HOST: localhost
+          DWH_PORT: "5432"
+          DWH_DB: dwh
         run: |
           set +e
-          pytest -q -rfE --tb=short 2>&1 | tee pytest.log
+          pytest -q -rfEs --tb=short 2>&1 | tee pytest.log
+          # сквозной тест SQL не должен тихо пропускаться
+          if grep -q "SKIPPED.*test_sql_pg" pytest.log; then echo "::error::test_sql_pg пропущен"; exit 1; fi
           code=${PIPESTATUS[0]}
           if [ $code -ne 0 ]; then
             grep -E "^(FAILED|ERROR) " pytest.log | head -30 | sed "s/^/::error::/"

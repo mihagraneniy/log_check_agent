@@ -45,8 +45,8 @@ def db(monkeypatch):
     def fake_errors(date_from=None, date_to=None, status="Ошибка", object_type=None):
         seen.append(("get_crm_errors", date_from, date_to, object_type))
         return {"filters": {"date_from": date_from, "date_to": date_to, "object_type": object_type},
-                "total_rows": 3, "unique_guids": 2, "rows_with_missing_fields": 1,
-                "top_missing_fields": [("ИНН", 1)], "rows_by_date": {date_from: 3},
+                "total_objects": 3, "fixed_objects": 1, "objects_with_missing_fields": 1,
+                "top_missing_fields": [("ИНН", 1)], "objects_by_last_day": {date_from: 3},
                 "sample_guids": [GUID]}
 
     def fake_details(guid):
@@ -70,7 +70,7 @@ def test_native_tool_call_enriched_from_user_text(db):
     answer = CrmAgent(llm=llm).ask("ошибки по контрагентам за 15.09.2026")
     # тип и даты берутся из слов пользователя, regex-фолбэк не дублирует вызов
     assert db == [("get_crm_errors", "2026-09-15", "2026-09-15", "Контрагент")]
-    assert "найдено 3 записей" in answer
+    assert "найдено 3 объекта" in answer and "Ещё 1 об. ошибались" in answer
 
 
 def test_text_tool_lines_are_parsed(db):

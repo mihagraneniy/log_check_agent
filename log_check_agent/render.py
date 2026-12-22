@@ -36,21 +36,28 @@ def _dt(value):
     return f"{d}.{mo}.{y}" + (f" {hh}:{mm}" if hh else "")
 
 
+_MARKS = {"error": "❌", "fixed": "🔧", "success": "✅", "other": "⚪️"}
+
+
 def render_status_overview(res):
+    """Обстановка: один объект — одна строка; статус по событиям периода."""
     if "error" in res:
         return "Докладываю: " + res["error"]
     f = res.get("filters", {})
+    total = res.get("unique_objects", 0)
     lines = [f"Докладываю обстановку {_period_str(f)}{_filters_str(f)}.",
-             f"Всего записей: {res['total_rows']} по {res['unique_objects']} уникальным объектам."]
+             f"Объектов с событиями в периоде: {total}."]
     warn = _period_warning(f)
     if warn:
         lines.insert(1, warn)
     cats = res.get("categories", {})
-    s, e, o = cats.get("success", {}), cats.get("error", {}), cats.get("other", {})
-    lines.append(f"✅ Успешно: {s.get('rows', 0)} зап. ({s.get('objects', 0)} об.)")
-    lines.append(f"❌ С ошибками: {e.get('rows', 0)} зап. ({e.get('objects', 0)} об.)")
-    if o.get("rows"):
-        lines.append(f"⚪️ Другие статусы: {o.get('rows')} зап. ({o.get('objects', 0)} об.)")
+    n = {k: (cats.get(k) or {}).get("objects", 0) for k in ("success", "fixed", "error", "other")}
+    lines.append(f"✅ Успешно: {n['success']} об.")
+    if n["fixed"]:
+        lines.append(f"🔧 Исправлено (ошибки были, последняя попытка прошла): {n['fixed']} об.")
+    lines.append(f"❌ В ошибке (последняя попытка не прошла): {n['error']} об.")
+    if n["other"]:
+        lines.append(f"⚪️ С предупреждениями: {n['other']} об.")
     groups = res.get("by_object_type") or []
     if groups:
         lines += ["", "Разбивка по типам объектов:"]
@@ -59,20 +66,18 @@ def render_status_overview(res):
             if g["object_type"] != cur:
                 cur = g["object_type"]
                 lines.append(f"  • {cur}:")
-            kind = classify_status(g["status"])
-            mark = "❌" if kind == "error" else ("✅" if kind == "success" else "⚪️")
-            lines.append(f"      {mark} {g['status']} — {g['rows']} зап. ({g['objects']} об.)")
-        lines.append("")
-        lines.append("(число объектов суммируется по группам)")
-    total_obj = res.get("unique_objects", 0)
-    if total_obj:
-        if not e.get("rows"):
+            mark = _MARKS[classify_status(g["status"])]
+            lines.append(f"      {mark} {g['status']} — {g['objects']} об.")
+    if total:
+        if not n["error"] and not n["fixed"]:
             lines += ["", "Заключение: нарушений не выявлено."]
         else:
-            e_obj = e.get("objects", 0)
-            lines += ["", f"Заключение: нарушения у {e_obj} из {total_obj} "
-                          f"{_plural(total_obj, 'объекта', 'объектов', 'объектов')} "
-                          f"({e_obj / total_obj * 100:.0f}%)."]
+            concl = (f"Заключение: в ошибке {n['error']} из {total} "
+                     f"{_plural(total, 'объекта', 'объектов', 'объектов')} "
+                     f"({n['error'] / total * 100:.0f}%)")
+            if n["fixed"]:
+                concl += f", ещё {n['fixed']} исправились сами"
+            lines += ["", concl + "."]
     return "\n".join(lines)
 
 
@@ -84,7 +89,7 @@ def render_top_errors(res):
     rare = res.get("order") == "asc"
     kind = "самые редкие" if rare else "самые частые"
     src = ("по незаполненным полям" if res.get("source") == "fields"
-           else "по сообщениям из лога (path)")
+           else "по сообщениям об ошибках")
     lines = [f"Докладываю: {kind} нарушения ({src}) {_period_str(f)}{_filters_str(f)}."]
     warn = _period_warning(f)
     if warn:
@@ -97,18 +102,17 @@ def render_top_errors(res):
 
     distinct = res.get("distinct_errors", len(top))
     n_objs = res.get("total_objects_with_errors", 0)
-    lines.append(f"Объектов с ошибками: {n_objs}.")
+    lines.append(f"Объектов с нарушениями: {n_objs} (включая уже исправленные).")
 
     if rare and distinct <= len(top):
-        lines.append(f"Видов ошибок всего {distinct} — «редкие» совпадают с «частыми» "
+        lines.append(f"Видов нарушений всего {distinct} — «редкие» совпадают с «частыми» "
                      f"(сортировка наоборот):")
     else:
-        lines.append(f"Уникальных видов ошибок: {distinct}. Показываю {len(top)}:")
+        lines.append(f"Разных видов нарушений: {distinct}. Показываю {len(top)}:")
 
     for i, it in enumerate(top, 1):
         share = it["objects"] / n_objs * 100 if n_objs else 0
-        lines.append(f"  {i}. {it['error']} — {it['rows']} зап. "
-                     f"({it['objects']} об., {share:.0f}% объектов)")
+        lines.append(f"  {i}. {it['error']} — {it['objects']} об. ({share:.0f}%)")
 
     combos = res.get("combos") or []
     if combos and (res.get("distinct_combos", 0) > 1 or len(combos[0]["combo"]) > 1):
@@ -124,25 +128,35 @@ def render_top_errors(res):
 
 
 def render_errors_summary(res):
-    if res.get("total_rows", 0) == 0:
-        return "Докладываю: " + res.get("message", "записей нет.")
+    total = res.get("total_objects", 0)
     f = res.get("filters", {})
-    lines = [
-        f"Докладываю: {_period_str(f)}{_filters_str(f)} найдено "
-        f"{res['total_rows']} записей по {res['unique_guids']} уникальным {_plural_noun(f)}.",
-        f"Из них {res['rows_with_missing_fields']} содержат незаполненные поля.",
-    ]
+    fixed = res.get("fixed_objects", 0)
+    if not total:
+        text = "Докладываю: " + res.get("message", "объектов не найдено.")
+        if fixed:
+            text += f"\nЗато исправилось за период: {fixed} об. — ошибки были, последняя попытка прошла."
+        return text
+    st = f.get("status") or ""
+    lines = [f"Докладываю: {_period_str(f)}{_filters_str(f)} найдено "
+             f"{total} {_plural(total, 'объект', 'объекта', 'объектов')}."]
+    if st.strip().casefold() == "ошибка":
+        lines.append("У всех последняя попытка в периоде закончилась ошибкой.")
+    if fixed:
+        lines.append(f"Ещё {fixed} об. ошибались, но последняя попытка прошла (исправлено).")
+    if res.get("objects_with_missing_fields"):
+        lines.append(f"С незаполненными полями: {res['objects_with_missing_fields']} об.")
     warn = _period_warning(f)
     if warn:
         lines.insert(1, warn)
     if res.get("top_missing_fields"):
-        lines += ["", "Наиболее часто отсутствуют:"]
-        lines += [f"  • {fld} — {c} раз" for fld, c in res["top_missing_fields"][:5]]
-    if res.get("rows_by_date"):
-        lines += ["", "Распределение по датам:"]
-        lines += [f"  • {d} — {c} записей" for d, c in sorted(res["rows_by_date"].items())]
+        lines += ["", "Чаще всего не заполнено:"]
+        lines += [f"  • {fld} — {c} об." for fld, c in res["top_missing_fields"][:5]]
+    by_day = res.get("objects_by_last_day") or {}
+    if len(by_day) > 1:
+        lines += ["", "По дню последней попытки:"]
+        lines += [f"  • {_dt(d)} — {c} об." for d, c in sorted(by_day.items())]
     if res.get("sample_guids"):
-        lines += ["", "Фигуранты (пришлите guid — подниму дело):"]
+        lines += ["", "Фигуранты, свежие первыми (пришлите guid — подниму дело):"]
         lines += [f"  • {g}" for g in res["sample_guids"][:5]]
     return "\n".join(lines)
 
@@ -257,7 +271,7 @@ def render_object_diagnostic(res):
         f"GUID: {res.get('guid') or '—'}",
         f"TYPE: {res.get('object_type') or 'тип не определён'}",
         f"CURRENT_STATUS: {res.get('status') or 'неизвестен'}",
-        f"DB_ROWS: {res.get('db_rows', 0)}",
+        f"EVENT_ROWS: {res.get('db_rows', 0)}",
         f"PATH_EVENTS: {res.get('total_events', 0)}",
         f"ERROR_EVENTS: {res.get('total_errors', 0)}",
     ]
@@ -265,9 +279,11 @@ def render_object_diagnostic(res):
         lines.append(f"EVENT_TIME_RANGE: {res['first_event']} .. {res.get('last_event')}")
     else:
         lines.append("EVENT_TIME_RANGE: unavailable (path events contain no timestamps)")
-    db_range = res.get("db_row_time_range") or []
-    if db_range:
-        lines.append(f"DB_ROW_TIME_RANGE: {db_range[0]} .. {db_range[-1]}")
+    if res.get("requested_guid"):
+        lines.append(f"MATCHED_BY: {res['requested_guid']} (запрошенный/новый guid)")
+    ingest = res.get("ingest_range") or []
+    if ingest:
+        lines.append(f"INGEST_DATES: {ingest[0]} .. {ingest[-1]}")
     if res.get("missing_fields"):
         lines += ["MISSING_FIELDS:"] + [f"  - {field}" for field in res["missing_fields"]]
     if res.get("affected_fields"):
@@ -291,10 +307,8 @@ def render_object_diagnostic(res):
                 details.append(f"place={ev['place']}")
             if ev.get("message"):
                 details.append(f"message={normalize_error_message(ev['message'], max_len=300)}")
-            if ev.get("_row_index"):
-                details.append(f"row={ev['_row_index']}/{ev.get('_path_index')}")
-            if not ev.get("t") and ev.get("_db_last_ts"):
-                details.append(f"db_row_ts={ev['_db_last_ts']}")
+            if ev.get("_ingest_date"):
+                details.append(f"src={ev['_ingest_date']}#{ev.get('_src_row') or '?'}")
             lines.append(f"  {timestamp} | " + " | ".join(details))
     return "\n".join(lines)
 
@@ -324,7 +338,12 @@ def render_object_details(res, mode="normal"):
     last = last_steps[-1] if last_steps else None
     failed = last is not None and _event_severity(last) == "error"
 
-    lines = [f"Докладываю по делу: {_single_noun(res.get('object_type'))} {res.get('guid')}.", ""]
+    lines = [f"Докладываю по делу: {_single_noun(res.get('object_type'))} {res.get('guid')}."]
+    if res.get("requested_guid"):
+        lines.append(f"Найден по запрошенному guid {res['requested_guid']}.")
+    if res.get("other_matches"):
+        lines.append(f"⚠️ На этот guid ссылаются ещё {res['other_matches']} объект(а) — показан первый.")
+    lines.append("")
     if last is None:
         lines.append("Установлено: событий обработки в логе не найдено.")
         if res.get("status"):
@@ -398,10 +417,21 @@ def _descriptions(categories, limit=10):
 
 
 def _stats_block(b, scope):
-    lines = [f"▌ {b['object_type']}: всего {b['total_messages']} сообщ. "
-             f"по {b['unique_objects']} уникальным объектам",
-             f"  {scope}: {b['error_messages']} сообщ. ({b['share_error_messages']}% всех) · "
-             f"{b['error_objects']} об. ({b['share_error_objects']}% уникальных)"]
+    lines = [
+        f"▌ {b['object_type']}: записей {b.get('records', b['total_messages'])} · "
+        f"объектов {b['unique_objects']} · сообщений {b['total_messages']} "
+        f"(разных {b.get('unique_messages', '—')}) · ошибок {b.get('errors', '—')} "
+        f"(разных {b.get('unique_errors', '—')})",
+    ]
+    if b.get("msg_repeat_max"):
+        rep = (f"  Повторяемость: одно сообщение — в среднем ×{b['msg_repeat_avg']}, "
+               f"максимум ×{b['msg_repeat_max']}")
+        if b.get("err_repeat_max"):
+            rep += (f"; одна ошибка у одного объекта — в среднем ×{b['err_repeat_avg']}, "
+                    f"максимум ×{b['err_repeat_max']}")
+        lines.append(rep)
+    lines.append(f"  {scope}: {b['error_messages']} сообщ. ({b['share_error_messages']}% всех) · "
+                 f"{b['error_objects']} об. ({b['share_error_objects']}% уникальных)")
     for i, c in enumerate(b["categories"][:10], 1):
         lines.append(f"  {i}. {c['category']} — {c['messages']} сообщ. ({c['share_messages']}% всех) · "
                      f"{c['objects']} об. ({c['share_objects']}% уникальных) "
@@ -427,7 +457,8 @@ def render_error_stats(res):
         return "\n".join(lines)
 
     scope = "ошибки и предупреждения" if res.get("errors_only", True) else "все сообщения"
-    lines.append("Доли: от всех сообщений типа и от уникальных объектов типа за период.")
+    lines.append("Доли: от всех сообщений типа и от уникальных объектов типа за период. "
+                 "Одинаковыми считаются сообщения с одним шаблоном (guid, даты и числа не различаются).")
     blocks = ([res["overall"]] if len(by_type) > 1 else []) + by_type
     for b in blocks:
         lines += [""] + _stats_block(b, scope)

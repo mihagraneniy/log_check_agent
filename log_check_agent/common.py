@@ -57,8 +57,17 @@ _NOISE_1C = [
 ]
 
 
+# Статусы объекта за период (считаются в SQL по событиям периода, см. crm_data)
+STATUS_ERROR = "Ошибка"            # последняя попытка в периоде закончилась ошибкой
+STATUS_FIXED = "Исправлено"        # ошибки были, но последняя попытка прошла
+STATUS_WARNING = "Предупреждение"
+STATUS_OK = "Успешно"
+
+
 def classify_status(s):
     sl = (s or "").strip().lower()
+    if "исправлен" in sl:
+        return "fixed"
     if any(w in sl for w in ("ошибк", "error", "fail")):
         return "error"
     if any(w in sl for w in ("успешн", "успех", "обработан", "ok", "success")):
@@ -119,6 +128,35 @@ def _path_error_keys(path):
             raw = ev.get("message") or ev.get("place") or "?"
             keys.append(normalize_error_message(raw))
     return keys
+
+
+# ---------------- Период: единый для всех инструментов ----------------
+# День события: время сеанса, а если его не удалось разобрать — дата папки на шаре.
+# Объект попадает в период, если у него были события в этот период.
+EVENT_DAY = "coalesce(session_ts::date, ingest_date)"
+
+
+def event_filters(date_from=None, date_to=None, object_type=None):
+    """WHERE по stg.crm_log_events: (список условий, параметры, нормализованные фильтры)."""
+    where, params = ["1=1"], {}
+    df, dt = _norm_date(date_from), _norm_date(date_to)
+    if df and dt and df > dt:
+        df, dt = dt, df
+    if df:
+        where.append(f"{EVENT_DAY} >= %(df)s")
+        params["df"] = df
+    if dt:
+        where.append(f"{EVENT_DAY} <= %(dt)s")
+        params["dt"] = dt
+    if object_type:
+        where.append("coalesce(object_type,'') ILIKE %(ot)s")
+        params["ot"] = f"%{object_type}%"
+    return where, params, {"date_from": df, "date_to": dt, "object_type": object_type}
+
+
+# Порядок событий: время сеанса, потом порядок строк в файле (у соседних этапов время совпадает)
+EVENT_ORDER = "session_ts, ingest_date, src_row, event_id"
+EVENT_ORDER_DESC = "session_ts DESC NULLS LAST, ingest_date DESC, src_row DESC NULLS LAST, event_id DESC"
 
 
 # ---------------- Подписи периодов и фильтров ----------------

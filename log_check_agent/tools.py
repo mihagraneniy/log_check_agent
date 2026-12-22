@@ -20,7 +20,7 @@ ObjectTypeArg = Annotated[
 @tool
 def get_status_overview(date_from: DateArg = None, date_to: DateArg = None,
                         object_type: ObjectTypeArg = None) -> dict:
-    """Сводка: сколько объектов CRM обработано успешно и с ошибкой, разбивка по типам объектов и статусам."""
+    """Обстановка за период: сколько объектов успешно, исправлено (ошибки были, последняя попытка прошла) и в ошибке сейчас, разбивка по типам объектов."""
     return crm_data.get_status_overview(date_from, date_to, object_type)
 
 
@@ -33,7 +33,7 @@ def get_top_errors(
     date_from: DateArg = None,
     date_to: DateArg = None,
     object_type: ObjectTypeArg = None,
-    status: Annotated[Optional[str], "Фильтр по статусу, например «Ошибка»"] = None,
+    status: Annotated[Optional[str], "Фильтр по статусу объекта: «Ошибка» (в ошибке сейчас), «Исправлено», «Успешно»"] = None,
 ) -> dict:
     """Самые частые или самые редкие ошибки и их сочетания на одних и тех же объектах."""
     return crm_data.get_top_errors(date_from, date_to, object_type, status,
@@ -43,7 +43,7 @@ def get_top_errors(
 @tool
 def get_crm_errors(date_from: DateArg = None, date_to: DateArg = None,
                    object_type: ObjectTypeArg = None) -> dict:
-    """Записи со статусом «Ошибка» за период: сколько, по скольким объектам, какие поля не заполнены, по датам."""
+    """Объекты, у которых последняя попытка за период закончилась ошибкой: сколько, какие поля не заполнены, сколько исправилось, примеры guid."""
     return crm_data.get_crm_errors(date_from, date_to, object_type=object_type)
 
 
@@ -58,7 +58,7 @@ def classify_log_errors(date_from: DateArg = None, date_to: DateArg = None,
 def get_object_details(
     guid: Annotated[str, "guid объекта ровно как в сообщении пользователя"],
 ) -> dict:
-    """Полный пайплайн обработки одного объекта по guid: все этапы из path, попытки, переходы и ошибки."""
+    """Дело одного объекта по guid (CRM, запрошенный или новый): все этапы обработки по порядку, попытки и ошибки."""
     return crm_data.get_object_details(guid)
 
 

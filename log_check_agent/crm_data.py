@@ -1,87 +1,121 @@
-"""Запросы к DWH: статусы объектов CRM и классификация лога НСИ."""
+"""Запросы к DWH: статусы объектов CRM и классификация лога НСИ.
+
+Все инструменты понимают период одинаково (common.EVENT_DAY): объект попадает в период,
+если у него были события в этот период, а его статус считается по событиям периода:
+  Ошибка         — последняя попытка в периоде закончилась ошибкой;
+  Исправлено     — ошибки в периоде были, но последняя попытка прошла;
+  Предупреждение — ошибок нет, есть предупреждения;
+  Успешно        — ни ошибок, ни предупреждений.
+Источник — stg.crm_log_events напрямую (представление v_crm_object_status считает
+статус по всей истории объекта и для отчётов за период не годится).
+"""
 
 import re
 from collections import Counter, defaultdict
 from datetime import date, datetime
 
 from .common import (
-    _extract_missing,
-    _norm_date,
-    _parse_path,
-    _path_error_keys,
+    EVENT_ORDER,
+    EVENT_ORDER_DESC,
+    GUID_RE,
+    STATUS_ERROR,
+    STATUS_FIXED,
+    STATUS_OK,
+    STATUS_WARNING,
     _period_str,
     classify_status,
+    event_filters,
     normalize_error_message,
 )
 from .config import MAX_COMBOS_SHOWN, MAX_LOG_ROWS
 from .db import run as _run
 
-
-def _build_filters(date_from=None, date_to=None, object_type=None, status=None):
-    """Общие фильтры для запросов к stg.v_crm_object_status."""
-    where = ["1=1"]
-    params = {}
-    df, dt = _norm_date(date_from), _norm_date(date_to)
-    if df and dt and df > dt:
-        df, dt = dt, df
-    if df:
-        where.append("last_ts::date >= %(df)s")
-        params["df"] = df
-    if dt:
-        where.append("last_ts::date <= %(dt)s")
-        params["dt"] = dt
-    if object_type:
-        where.append("coalesce(object_type,'') ILIKE %(ot)s")
-        params["ot"] = f"%{object_type}%"
-    if status:
-        where.append("coalesce(status,'') ILIKE %(st)s")
-        params["st"] = f"%{status}%"
-    norm = {"date_from": df, "date_to": dt, "object_type": object_type, "status": status}
-    return " AND ".join(where), params, norm
+TYPE_FALLBACK = "(без типа)"
 
 
-# ---------------- Инструменты: view stg.v_crm_object_status ----------------
+def _iso(v):
+    return v.isoformat() if isinstance(v, (date, datetime)) else v
+
+
+def _objects_sql(where):
+    """Одна строка на объект: статус и ошибки — только по событиям периода."""
+    return f"""
+        WITH ev AS (
+            SELECT guid_crm, object_type, severity, missing_field,
+                   coalesce(nullif(trim(message), ''), place) AS msg,
+                   session_ts, ingest_date, src_row, event_id
+            FROM stg.crm_log_events
+            WHERE guid_crm IS NOT NULL AND {where}
+        ),
+        agg AS (
+            SELECT guid_crm,
+                   max(object_type)                                AS object_type,
+                   count(*)                                        AS events,
+                   count(*) FILTER (WHERE severity = 'error')      AS errors_cnt,
+                   bool_or(severity = 'warning')                   AS has_warning,
+                   coalesce(array_agg(DISTINCT missing_field)
+                            FILTER (WHERE missing_field IS NOT NULL), '{{}}') AS missing_fields,
+                   coalesce(array_agg(DISTINCT msg)
+                            FILTER (WHERE severity = 'error' AND msg IS NOT NULL), '{{}}') AS error_messages
+            FROM ev
+            GROUP BY guid_crm
+        ),
+        last_ev AS (
+            SELECT DISTINCT ON (guid_crm)
+                   guid_crm, severity AS last_severity, session_ts AS last_ts, ingest_date AS last_ingest
+            FROM ev
+            ORDER BY guid_crm, {EVENT_ORDER_DESC}
+        )
+        SELECT a.guid_crm::text AS guid,
+               coalesce(nullif(trim(a.object_type), ''), '{TYPE_FALLBACK}') AS object_type,
+               a.events, a.errors_cnt, a.missing_fields, a.error_messages,
+               l.last_ts, coalesce(l.last_ts::date, l.last_ingest) AS last_day,
+               CASE WHEN l.last_severity = 'error' THEN '{STATUS_ERROR}'
+                    WHEN a.errors_cnt > 0          THEN '{STATUS_FIXED}'
+                    WHEN a.has_warning             THEN '{STATUS_WARNING}'
+                    ELSE '{STATUS_OK}' END AS status
+        FROM agg a
+        JOIN last_ev l ON l.guid_crm = a.guid_crm
+    """
+
+
+def _period_objects(date_from=None, date_to=None, object_type=None):
+    """Объекты периода (по строке на guid) и нормализованные фильтры."""
+    where, params, norm = event_filters(date_from, date_to, object_type)
+    rows = _run(_objects_sql(" AND ".join(where)), params)
+    return rows, norm
+
+
+def _status_match(row_status, wanted):
+    return not wanted or str(wanted).strip().casefold() in str(row_status).casefold()
+
+
+# ---------------- Инструменты ----------------
 def get_status_overview(date_from=None, date_to=None, object_type=None):
-    """Сводка: сколько успешно / с ошибками, разбивка по типам объектов и статусам."""
-    where, params, norm = _build_filters(date_from, date_to, object_type)
-    base = f" FROM stg.v_crm_object_status WHERE {where}"
-
-    tot = _run("SELECT count(*) AS rows, count(DISTINCT guid) AS objects" + base, params)[0]
-    groups = _run(f"""
-        SELECT coalesce(nullif(trim(object_type),''),'(без типа)') AS object_type,
-               coalesce(nullif(trim(status),''),'(без статуса)')  AS status,
-               count(*)            AS rows,
-               count(DISTINCT guid) AS objects
-        {base}
-        GROUP BY 1, 2
-        ORDER BY 1, 3 DESC
-    """, params)
-
-    cats = {k: {"rows": 0, "objects": 0} for k in ("success", "error", "other")}
-    for g in groups:
-        c = cats[classify_status(g["status"])]
-        c["rows"] += g["rows"]
-        c["objects"] += g["objects"]
-
+    """Сводка по объектам периода: успешно / исправлено / в ошибке, разбивка по типам."""
+    rows, norm = _period_objects(date_from, date_to, object_type)
+    groups = Counter((r["object_type"], r["status"]) for r in rows)
+    cats = {k: {"objects": 0} for k in ("success", "fixed", "error", "other")}
+    for (_, st), n in groups.items():
+        cats[classify_status(st)]["objects"] += n
+    by_type = sorted(({"object_type": t, "status": st, "objects": n}
+                      for (t, st), n in groups.items()),
+                     key=lambda g: (g["object_type"], -g["objects"]))
     return {
         "filters": norm,
-        "total_rows": tot["rows"],
-        "unique_objects": tot["objects"],
+        "unique_objects": len(rows),
         "categories": cats,
-        "by_object_type": groups,
+        "by_object_type": by_type,
     }
 
 
 def get_top_errors(date_from=None, date_to=None, object_type=None, status=None,
                    order="desc", top_n=10, source="fields"):
     """Самые частые (order=desc) или самые редкие (order=asc) ошибки + комбинации.
-    source: 'fields' — незаполненные поля, 'messages' — сообщения ошибок из path."""
-    where, params, norm = _build_filters(date_from, date_to, object_type, status)
-    rows = _run(
-        "SELECT guid, missing_fields, path FROM stg.v_crm_object_status "
-        f"WHERE {where}", params
-    )
-
+    source: 'fields' — незаполненные поля, 'messages' — сообщения ошибок.
+    Считаются объекты периода, у которых ошибка была (в том числе уже исправленные)."""
+    rows, norm = _period_objects(date_from, date_to, object_type)
+    norm["status"] = status
     src = "messages" if str(source).lower().startswith(("mess", "path", "log")) else "fields"
     try:
         top_n = max(1, min(20, int(top_n)))
@@ -89,143 +123,132 @@ def get_top_errors(date_from=None, date_to=None, object_type=None, status=None,
         top_n = 10
     rev = str(order).lower() != "asc"
 
-    cnt_rows, cnt_objs = {}, {}
+    cnt_objs = defaultdict(set)
     per_obj = {}
     for r in rows:
-        guid = r.get("guid")
-        keys = (_path_error_keys(_parse_path(r.get("path"))) if src == "messages"
-                else _extract_missing(r.get("missing_fields")))
+        if not _status_match(r["status"], status):
+            continue
+        if src == "messages":
+            keys = [normalize_error_message(m) for m in r.get("error_messages") or []]
+        else:
+            keys = [str(f).strip() for f in r.get("missing_fields") or []]
         keys = [k for k in dict.fromkeys(keys) if k]
         if not keys:
             continue
-        per_obj.setdefault(guid, set()).update(keys)
+        per_obj[r["guid"]] = set(keys)
         for k in keys:
-            cnt_rows[k] = cnt_rows.get(k, 0) + 1
-            cnt_objs.setdefault(k, set()).add(guid)
+            cnt_objs[k].add(r["guid"])
 
-    items = sorted(cnt_rows.items(),
-                   key=lambda x: (-x[1], x[0]) if rev else (x[1], x[0]))[:top_n]
-
-    combo_counter = {}
-    for ks in per_obj.values():
-        c = tuple(sorted(ks))
-        combo_counter[c] = combo_counter.get(c, 0) + 1
+    counts = {k: len(v) for k, v in cnt_objs.items()}
+    items = sorted(counts.items(), key=lambda x: (-x[1], x[0]) if rev else (x[1], x[0]))[:top_n]
+    combo_counter = Counter(tuple(sorted(ks)) for ks in per_obj.values())
     top_combos = sorted(combo_counter.items(), key=lambda x: (-x[1], x[0]))[:MAX_COMBOS_SHOWN]
 
     return {
         "filters": norm,
         "order": "desc" if rev else "asc",
         "source": src,
-        "distinct_errors": len(cnt_rows),
+        "distinct_errors": len(counts),
         "distinct_combos": len(combo_counter),
-        "total_occurrences": sum(cnt_rows.values()),
         "total_objects_with_errors": len(per_obj),
-        "top": [{"error": k, "rows": v, "objects": len(cnt_objs.get(k, set()))}
-                for k, v in items],
+        "top": [{"error": k, "objects": n} for k, n in items],
         "combos": [{"combo": list(c), "objects": n} for c, n in top_combos],
     }
 
 
-def get_crm_errors(date_from=None, date_to=None, status="Ошибка", object_type=None):
-    """Записи (по умолчанию со статусом «Ошибка») за период + агрегаты."""
-    where, params, norm = _build_filters(date_from, date_to, object_type, status)
-    rows = _run(f"""
-        SELECT guid, last_ts::date AS d, missing_fields, path
-        FROM stg.v_crm_object_status
-        WHERE {where}
-        ORDER BY last_ts
-    """, params)
+def get_crm_errors(date_from=None, date_to=None, status=STATUS_ERROR, object_type=None):
+    """Объекты периода с указанным статусом (по умолчанию — последняя попытка в ошибке)."""
+    rows, norm = _period_objects(date_from, date_to, object_type)
+    norm["status"] = status
+    picked = [r for r in rows if _status_match(r["status"], status)]
+    fixed = sum(1 for r in rows if r["status"] == STATUS_FIXED)
 
-    if not rows:
-        return {"total_rows": 0, "filters": norm,
-                "message": f"записей не найдено ({_period_str(norm)})"}
+    if not picked:
+        return {"total_objects": 0, "filters": norm, "fixed_objects": fixed,
+                "message": f"объектов не найдено ({_period_str(norm)})"}
 
-    unique_guids = {r["guid"] for r in rows if r.get("guid")}
-    rows_with_missing = sum(
-        1 for r in rows if r.get("missing_fields") not in (None, [], "", "{}")
-    )
-    missing_counter = {}
-    for r in rows:
-        for f in _extract_missing(r.get("missing_fields")):
-            missing_counter[f] = missing_counter.get(f, 0) + 1
-
-    by_date = {}
-    for r in rows:
-        d = r.get("d")
-        if isinstance(d, (date, datetime)):
-            d = d.isoformat()
-        by_date[str(d)] = by_date.get(str(d), 0) + 1
+    missing_counter = Counter(str(f).strip() for r in picked
+                              for f in (r.get("missing_fields") or []) if str(f).strip())
+    by_date = Counter(str(_iso(r.get("last_day"))) for r in picked)
+    recent = sorted(picked, key=lambda r: str(_iso(r.get("last_ts")) or ""), reverse=True)
 
     return {
         "filters": norm,
-        "total_rows": len(rows),
-        "unique_guids": len(unique_guids),
-        "rows_with_missing_fields": rows_with_missing,
-        "top_missing_fields": sorted(missing_counter.items(), key=lambda x: -x[1])[:10],
-        "rows_by_date": by_date,
-        "sample_guids": list(unique_guids)[:10],
+        "total_objects": len(picked),
+        "fixed_objects": fixed if str(status).strip().casefold() == STATUS_ERROR.casefold() else 0,
+        "objects_with_missing_fields": sum(1 for r in picked if r.get("missing_fields")),
+        "top_missing_fields": missing_counter.most_common(10),
+        "objects_by_last_day": dict(sorted(by_date.items())),
+        "sample_guids": [r["guid"] for r in recent[:10]],
     }
 
 
+def _event_status(events):
+    if events and str(events[-1].get("severity")).lower() == "error":
+        return STATUS_ERROR
+    sev = {str(e.get("severity")).lower() for e in events}
+    if "error" in sev:
+        return STATUS_FIXED
+    return STATUS_WARNING if "warning" in sev else STATUS_OK
+
+
 def get_object_details(guid: str):
-    sql = """
-        SELECT last_ts, status, object_type, missing_fields, path
-        FROM stg.v_crm_object_status
-        WHERE guid = %s
-        ORDER BY last_ts
-    """
-    rows = _run(sql, (guid,))
-    if not rows:
-        return {"error": f"Объект с guid={guid} не найден"}
+    """Дело объекта: все его события по порядку. Ищется по guid CRM, а также по
+    запрошенному и новому guid (поля GuidCRMЗапрашиваемый / GuidCRMNew)."""
+    g = str(guid or "").strip()
+    if not GUID_RE.fullmatch(g):
+        return {"error": f"«{g}» — не похоже на guid"}
+    found = _run("""
+        SELECT guid_crm::text AS guid_crm, bool_or(guid_crm = %(g)s::uuid) AS direct
+        FROM stg.crm_log_events
+        WHERE guid_crm IS NOT NULL
+          AND (guid_crm = %(g)s::uuid OR guid_requested = %(g)s::uuid OR guid_new = %(g)s::uuid)
+        GROUP BY guid_crm
+        ORDER BY 2 DESC, 1
+    """, {"g": g})
+    if not found:
+        return {"error": f"Объект с guid={g} не найден"}
+    crm_guid = found[0]["guid_crm"]
 
+    rows = _run(f"""
+        SELECT session_ts AS t, event_type AS event, severity, place, message,
+               missing_field AS field, additional_param AS param, object_type,
+               ingest_date, src_row
+        FROM stg.crm_log_events
+        WHERE guid_crm = %(g)s::uuid
+        ORDER BY {EVENT_ORDER}
+    """, {"g": crm_guid})
+
+    # Порядок — как в логе: время сеанса, затем строка файла (у соседних этапов время совпадает)
     events = []
-    for row_index, r in enumerate(rows, 1):
-        path_events = _parse_path(r.get("path"))
-        for path_index, ev in enumerate(path_events, 1):
-            if isinstance(ev, dict):
-                # Сохраняем все поля события из path: не теряем этапы пайплайна,
-                # которые не являются ошибками или не входят в старую схему.
-                item = dict(ev)
-                item.setdefault("t", None)
-                item.setdefault("event", None)
-                item.setdefault("field", None)
-                item.setdefault("place", None)
-                item.setdefault("message", None)
-                item.setdefault("severity", None)
-                item["_row_index"] = row_index
-                item["_path_index"] = path_index
-                item["_db_last_ts"] = r.get("last_ts")
-                events.append(item)
+    for r in rows:
+        ev = {k: _iso(r.get(k)) for k in ("t", "event", "severity", "place", "message", "field", "param")}
+        ev["_ingest_date"] = _iso(r.get("ingest_date"))
+        ev["_src_row"] = r.get("src_row")
+        events.append(ev)
 
-    # Не сортируем по timestamp: у соседних этапов время может совпадать.
-    # Порядок в path сохраняет фактическую последовательность записи этапов.
     errors = [e for e in events if str(e.get("severity") or "").lower() == "error"]
-    error_messages = {}
-    for e in errors:
-        msg = normalize_error_message(e.get("message") or e.get("place") or "?")
-        error_messages[msg] = error_messages.get(msg, 0) + 1
-
-    def iso(v):
-        return v.isoformat() if isinstance(v, (date, datetime)) else v
-
-    event_times = [iso(e.get("t")) for e in events if e.get("t")]
-    db_times = [iso(r.get("last_ts")) for r in rows if r.get("last_ts")]
+    error_messages = Counter(normalize_error_message(e.get("message") or e.get("place") or "?")
+                             for e in errors)
+    event_times = [e["t"] for e in events if e.get("t")]
+    ingest = [e["_ingest_date"] for e in events if e.get("_ingest_date")]
+    types = [r.get("object_type") for r in rows if r.get("object_type")]
 
     return {
-        "guid": guid,
-        "object_type": rows[0].get("object_type"),
-        "status": rows[-1].get("status"),
+        "guid": crm_guid,
+        "requested_guid": g if g.lower() != crm_guid.lower() else None,
+        "other_matches": len(found) - 1,
+        "object_type": types[-1] if types else None,
+        "status": _event_status(events),
         "db_rows": len(rows),
-        "db_row_time_range": [min(db_times), max(db_times)] if db_times else [],
+        "ingest_range": [min(ingest), max(ingest)] if ingest else [],
         "first_event": min(event_times) if event_times else None,
         "last_event": max(event_times) if event_times else None,
         "total_events": len(events),
         "total_errors": len(errors),
         "affected_fields": sorted({e["field"] for e in errors if e.get("field")})[:15],
-        # Из v9: незаполненные поля по всем строкам представления (нужны режиму /diag)
-        "missing_fields": sorted({f for r in rows
-                                  for f in _extract_missing(r.get("missing_fields"))}),
-        "error_summary": sorted(error_messages.items(), key=lambda x: -x[1]),
+        "missing_fields": sorted({e["field"] for e in events if e.get("field")}),
+        "error_summary": error_messages.most_common(),
         "events_timeline": events,
     }
 
@@ -281,28 +304,18 @@ def classify_log_message(text):
 def classify_log_errors(date_from=None, date_to=None, object_type=None, top_n=12):
     """Классификация сообщений лога НСИ (stg.crm_log_events): сколько пришло,
     по скольким объектам созданы заявки, какие ошибки и почему заявки не созданы."""
-    where, params = ["1=1"], {}
-    df, dt = _norm_date(date_from), _norm_date(date_to)
-    if df and dt and df > dt:
-        df, dt = dt, df
-    if df:
-        where.append("ingest_date::date >= %(df)s")
-        params["df"] = df
-    if dt:
-        where.append("ingest_date::date <= %(dt)s")
-        params["dt"] = dt
-    if object_type:
-        where.append("coalesce(object_type,'') ILIKE %(ot)s")
-        params["ot"] = f"%{object_type}%"
+    where, params, norm = event_filters(date_from, date_to, object_type)
     try:
         top_n = max(3, min(30, int(top_n)))
     except (TypeError, ValueError):
         top_n = 12
 
+    # Настоящие сообщения: каждое событие с текстом, повторы считаются (n)
     rows = _run(f"""
-        SELECT DISTINCT guid_crm AS id, message AS error_text
+        SELECT guid_crm::text AS id, message AS error_text, count(*) AS n
         FROM stg.crm_log_events
-        WHERE {' AND '.join(where)}
+        WHERE {' AND '.join(where)} AND nullif(trim(message), '') IS NOT NULL
+        GROUP BY 1, 2
         LIMIT {MAX_LOG_ROWS + 1}
     """, params)
     truncated = len(rows) > MAX_LOG_ROWS
@@ -321,12 +334,13 @@ def classify_log_errors(date_from=None, date_to=None, object_type=None, top_n=12
     for r in rows:
         oid = r.get("id")
         text = r.get("error_text") or ""
+        n = int(r.get("n") or 1)
         c = clf.classify(text)
         cats = c.categories
         if c.source in ("model", "label"):
-            by_model += 1
+            by_model += n
         if not cats:
-            unc_count += 1
+            unc_count += n
             t = text.strip()
             if t and t not in seen_unc and len(unc_examples) < 20:
                 seen_unc.add(t)
@@ -334,7 +348,7 @@ def classify_log_errors(date_from=None, date_to=None, object_type=None, top_n=12
             continue
         obj_cats.setdefault(oid, set()).update(cats)
         for c in cats:
-            cat_msgs[c] += 1
+            cat_msgs[c] += n
             cat_objs[c].add(oid)
 
     ok_objs = {o for o, cs in obj_cats.items() if cs.intersection(REQUEST_OK_CATS)}
@@ -342,9 +356,9 @@ def classify_log_errors(date_from=None, date_to=None, object_type=None, top_n=12
                     if o not in ok_objs and cs.intersection(REQUEST_BLOCK_CATS)}
 
     return {
-        "filters": {"date_from": df, "date_to": dt, "object_type": object_type},
+        "filters": norm,
         "truncated": truncated,
-        "total_messages": len(rows),
+        "total_messages": sum(int(r.get("n") or 1) for r in rows),
         "unique_objects": len({r.get("id") for r in rows if r.get("id")}),
         "objects_with_request": len(ok_objs),
         "created_new_objects": len(cat_objs.get(REQUEST_OK_CATS[0], ())),

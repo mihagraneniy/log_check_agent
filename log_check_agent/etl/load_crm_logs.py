@@ -2,6 +2,7 @@
 Перенесено из agent/load_crm_logs.py (дневная часть); корень шары — из CRM_LOGS_ROOT.
 """
 
+import csv
 import glob
 import os
 from datetime import date
@@ -18,6 +19,7 @@ LOGS_ROOT = os.getenv("CRM_LOGS_ROOT", "").strip()
 SCHEMA = "raw"
 TABLE = "crm_logs_raw"
 DATE_COL = "ingest_date"
+SRC_COL = "src_row"   # номер строки в дне (файлы по имени, строки по порядку) — порядок этапов
 
 EXPECTED_COLS = [
     "ДатаСеанса",
@@ -88,9 +90,29 @@ def discover_files(
     return files
 
 
+def count_csv_rows(files: list[str]) -> int:
+    """Сколько строк данных в файлах на самом деле (модуль csv понимает кавычки и
+    переносы строк внутри полей). Нужен, чтобы заметить строки, которые DuckDB
+    молча отбросил (ignore_errors=True)."""
+    total = 0
+    for f in files:
+        with open(f, encoding="utf-8-sig", newline="") as fh:
+            rows = sum(1 for row in csv.reader(fh, delimiter=";", quotechar='"') if any(row))
+        total += max(rows - 1, 0)   # минус заголовок
+    return total
+
+
 def extract(files: list[str]) -> pd.DataFrame:
-    """Читает все CSV одним запросом DuckDB (+ колонка filename)."""
-    return dwu.read_csv_duckdb(files, add_filename=True)
+    """Читает все CSV одним запросом DuckDB (+ колонка filename).
+    В df.attrs["lost_rows"] — сколько строк файлов не попало в df."""
+    files = sorted(files)
+    df = dwu.read_csv_duckdb(files, add_filename=True)
+    try:
+        df.attrs["lost_rows"] = max(count_csv_rows(files) - len(df), 0)
+    except (OSError, UnicodeDecodeError, csv.Error) as e:
+        print(f"Не удалось пересчитать строки файлов: {e}")
+        df.attrs["lost_rows"] = None
+    return df
 
 
 # ------------------------------------------------------------
@@ -105,7 +127,9 @@ def transform(df: pd.DataFrame) -> pd.DataFrame:
     if missing:
         raise ValueError(f"В данных не найдены колонки: {missing}")
 
-    final_cols = [DATE_COL] + EXPECTED_COLS
+    # Порядок строк как в файлах: DuckDB сохраняет порядок вставки
+    df[SRC_COL] = range(1, len(df) + 1)
+    final_cols = [DATE_COL] + EXPECTED_COLS + [SRC_COL]
     extra = [c for c in df.columns if c not in final_cols]
     if extra:
         print(f"Лишние колонки будут удалены: {extra}")
@@ -131,7 +155,7 @@ def load_day(df: pd.DataFrame, day: date, recreate: bool = False, engine=None) -
         dwu.test_connect(engine)
 
     dwu.ensure_table(engine, SCHEMA, TABLE, df,
-                     col_types={DATE_COL: "DATE"}, replace=recreate)
+                     col_types={DATE_COL: "DATE", SRC_COL: "BIGINT"}, replace=recreate)
 
     orphans = deleted = 0
     if not recreate:

@@ -1,6 +1,7 @@
 """Слой stg для логов CRM: типизированные события + статус/путь объекта по гуиду.
 Загрузка идемпотентна: за период данные в stg удаляются и вставляются заново.
-Перенесено из agent/stg_crm.py без изменения SQL.
+Перенесено из agent/stg_crm.py. Дополнено: src_row (порядок строк в файле — порядок этапов
+при одинаковом времени сеанса), индекс по дню события, строгий разбор даты сеанса.
 """
 
 from datetime import date, timedelta
@@ -11,6 +12,15 @@ from sqlalchemy import text
 # DDL: идемпотентный, можно звать при каждой загрузке
 # ------------------------------------------------------------
 STG_DDL = r"""
+create schema if not exists stg;
+
+-- Номер строки в файле: у старых дней пустой, заполнится при перезагрузке дня
+do $raw$ begin
+    if to_regclass('raw.crm_logs_raw') is not null then
+        alter table raw.crm_logs_raw add column if not exists "src_row" bigint;
+    end if;
+end $raw$;
+
 create or replace function stg.safe_uuid(t text) returns uuid
 language plpgsql immutable as $fn$ begin
     return nullif(upper(trim(t)), '00000000-0000-0000-0000-000000000000')::uuid;
@@ -34,10 +44,15 @@ create table if not exists stg.crm_log_events (
     missing_field    text,
     loaded_at        timestamptz not null default now()
 );
+alter table stg.crm_log_events add column if not exists src_row bigint;
 
 create index if not exists ix_stg_events_guid     on stg.crm_log_events (guid_crm);
 create index if not exists ix_stg_events_guid_req on stg.crm_log_events (guid_requested);
+create index if not exists ix_stg_events_guid_new on stg.crm_log_events (guid_new);
 create index if not exists ix_stg_events_period   on stg.crm_log_events (ingest_date, session_ts);
+-- День события — единый период всех отчётов (common.EVENT_DAY)
+create index if not exists ix_stg_events_day
+    on stg.crm_log_events ((coalesce(session_ts::date, ingest_date)));
 
 drop function if exists stg.get_object_status(text);
 drop function if exists stg.get_object_status_by_any_guid(text);
@@ -131,21 +146,27 @@ INSERT_SQL = r"""
 insert into stg.crm_log_events
     (ingest_date, session_ts, guid_crm, guid_requested, guid_new,
      object_type, event_type, severity, place, additional_param,
-     message, missing_field)
+     message, missing_field, src_row)
 select
     r."ingest_date",
+    -- Строгие шаблоны: кривая дата даёт пустой session_ts (день события берётся
+    -- из ingest_date), а не роняет всю пересборку
     coalesce(
-        case when r."ДатаСеанса" ~ '^\s*\d{4}-\d{2}-\d{2}'
-             then nullif(trim(r."ДатаСеанса"), '')::timestamp end,
-        case when r."ДатаСеанса" ~ '^\s*\d{1,2}\.\d{1,2}\.\d{4}'
-             then to_timestamp(r."ДатаСеанса", 'DD.MM.YYYY HH24:MI:SS')::timestamp end
+        case when r."ДатаСеанса" ~ '^\s*\d{4}-\d{2}-\d{2}([ T]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?)?\s*$'
+             then trim(r."ДатаСеанса")::timestamp end,
+        case when r."ДатаСеанса" ~ '^\s*\d{1,2}\.\d{1,2}\.\d{4}\s+\d{1,2}:\d{2}:\d{2}\s*$'
+             then to_timestamp(trim(r."ДатаСеанса"), 'DD.MM.YYYY HH24:MI:SS')::timestamp end,
+        case when r."ДатаСеанса" ~ '^\s*\d{1,2}\.\d{1,2}\.\d{4}\s+\d{1,2}:\d{2}\s*$'
+             then to_timestamp(trim(r."ДатаСеанса"), 'DD.MM.YYYY HH24:MI')::timestamp end,
+        case when r."ДатаСеанса" ~ '^\s*\d{1,2}\.\d{1,2}\.\d{4}\s*$'
+             then to_timestamp(trim(r."ДатаСеанса"), 'DD.MM.YYYY')::timestamp end
     ),
     stg.safe_uuid(r."GuidCRM"),
     stg.safe_uuid(r."GuidCRMЗапрашиваемый"),
     stg.safe_uuid(r."GuidCRMNew"),
     nullif(trim(r."ВидОбъекта"), ''),
     nullif(trim(r."ТипСобытия"), ''),
-    case r."ТипСобытия"
+    case trim(r."ТипСобытия")
         when 'Ошибка'         then 'error'
         when 'Предупреждение' then 'warning'
         else 'ok'
@@ -154,7 +175,8 @@ select
     nullif(trim(r."ДополнительныйПараметр"),
            '00000000-0000-0000-0000-000000000000'),
     nullif(trim(r."ТекстСообщения"), ''),
-    substring(r."ТекстСообщения" from 'Не указано поле \[(.+?)\]')
+    substring(r."ТекстСообщения" from 'Не указано поле \[(.+?)\]'),
+    r."src_row"
 from raw.crm_logs_raw r
 where r."ingest_date" >= :d1 and r."ingest_date" < :d2
 """

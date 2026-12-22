@@ -96,13 +96,16 @@ def test_train_needs_data():
 
 
 # ---------------- статистика ----------------
-TOTALS = [{"object_type": "Контрагенты", "messages": 100, "objects": 20},
-          {"object_type": "Сделки", "messages": 50, "objects": 10}]
+REQUEST = "Создана Заявка на создание НСИ"
+TOTALS = [{"object_type": "Контрагенты", "records": 120, "objects": 20, "errors": 17},
+          {"object_type": "Сделки", "records": 60, "objects": 10, "errors": 10}]
 ROWS = [
-    {"object_type": "Контрагенты", "guid_crm": "g1", "message": INN, "n": 4},
-    {"object_type": "Контрагенты", "guid_crm": "g2", "message": INN, "n": 6},
-    {"object_type": "Контрагенты", "guid_crm": "g2", "message": KPP.format(1), "n": 5},
-    {"object_type": "Сделки", "guid_crm": "d1", "message": ACTIVE, "n": 10},
+    {"object_type": "Контрагенты", "guid_crm": "g1", "message": INN, "severity": "error", "n": 4},
+    {"object_type": "Контрагенты", "guid_crm": "g2", "message": INN, "severity": "error", "n": 6},
+    {"object_type": "Контрагенты", "guid_crm": "g2", "message": KPP.format(1), "severity": "warning", "n": 5},
+    {"object_type": "Контрагенты", "guid_crm": "g3", "message": REQUEST, "severity": "ok", "n": 85},
+    {"object_type": "Сделки", "guid_crm": "d1", "message": ACTIVE, "severity": "error", "n": 10},
+    {"object_type": "Сделки", "guid_crm": "d2", "message": REQUEST, "severity": "ok", "n": 40},
 ]
 
 
@@ -117,6 +120,19 @@ def test_aggregate_shares_of_all_and_unique():
     assert unk["messages"] == 5 and unk["source"] == "none"
     assert res["overall"]["total_messages"] == 150 and res["overall"]["unique_objects"] == 30
     assert res["overall"]["error_messages"] == 25
+
+
+def test_aggregate_counts_and_repeatability():
+    res = stats.aggregate(TOTALS, ROWS, classifier.ErrorClassifier())
+    k = next(b for b in res["by_type"] if b["object_type"] == "Контрагенты")
+    assert (k["records"], k["unique_objects"], k["errors"]) == (120, 20, 17)
+    assert (k["total_messages"], k["unique_messages"]) == (100, 3)
+    assert (k["msg_repeat_avg"], k["msg_repeat_max"]) == (33.3, 85)
+    # ошибки (не предупреждения): один шаблон ИНН у двух объектов — 4 и 6 раз
+    assert (k["unique_errors"], k["err_repeat_avg"], k["err_repeat_max"]) == (1, 5.0, 6)
+    o = res["overall"]
+    assert (o["records"], o["errors"], o["unique_messages"], o["msg_repeat_max"]) == (180, 27, 4, 125)
+    assert not any(c["category"].startswith("Заявка") for c in o["categories"])   # успехи не в счёт ошибок
     assert res["unknown_templates"][0]["template"] == to_template(KPP.format(1))
 
 

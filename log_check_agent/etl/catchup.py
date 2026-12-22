@@ -81,8 +81,11 @@ class EtlOps:
 
     def read(self, files):
         from . import load_crm_logs as lcl
-        df = lcl.transform(lcl.extract(files))
+        raw = lcl.extract(files)
+        lost = raw.attrs.get("lost_rows")
+        df = lcl.transform(raw)
         lcl.check_no_null_dates(df)
+        df.attrs["lost_rows"] = lost
         return df
 
     def load_raw(self, df, day):
@@ -217,12 +220,19 @@ class CatchupRunner:
             self._stage("discover", status="done")
 
             with_files = [d for d in days if files[d]]
+            lost_total, lost_days = 0, []
             self._stage("read", total=len(with_files), status="running")
             self._stage("raw", total=len(with_files), status="running")
             for i, d in enumerate(with_files, 1):
                 stage = "read"
                 self._day(d, status="reading")
                 df = self.ops.read(files[d])
+                # Строки, которые не разобрал CSV-ридер: считаем, чтобы потери были видны
+                lost = (getattr(df, "attrs", None) or {}).get("lost_rows") or 0
+                if lost:
+                    lost_total += lost
+                    lost_days.append(d.isoformat())
+                    self._day(d, lost=lost)
                 self._stage("read", done=i)
                 stage = "raw"
                 self._day(d, status="loading")
@@ -242,9 +252,12 @@ class CatchupRunner:
             self._stage("stg", status="done")
 
             loaded = sum(1 for d in with_files)
-            self._update(status="done", finished_at=_now(),
-                         message=f"Готово: загружено дней — {loaded} из {len(days)}, "
-                                 f"stg пересобран с {stg_days[0]} по {stg_days[-1]}")
+            message = (f"Готово: загружено дней — {loaded} из {len(days)}, "
+                       f"stg пересобран с {stg_days[0]} по {stg_days[-1]}")
+            if lost_total:
+                message += (f". ⚠️ Не разобрано строк CSV: {lost_total} "
+                            f"(дни: {', '.join(lost_days)}) — в отчёты они не попали")
+            self._update(status="done", finished_at=_now(), lost_rows=lost_total, message=message)
             self._finished_at = time.monotonic()
         except Exception as e:  # noqa: BLE001
             log.exception("Догрузка упала на этапе %s", stage)
