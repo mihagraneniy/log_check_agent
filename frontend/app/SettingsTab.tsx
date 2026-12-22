@@ -13,7 +13,15 @@ async function detail(r: Response): Promise<string> {
 }
 
 // Вкладка «Настройки»: какой моделью агент отвечает на вопросы и пишет описания ошибок
-export default function SettingsTab({ onChange }: { onChange?: (s: Settings) => void }) {
+export default function SettingsTab({
+  onChange,
+  serious,
+  onSerious,
+}: {
+  onChange?: (s: Settings) => void;
+  serious: boolean;
+  onSerious: (v: boolean) => void;
+}) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +60,20 @@ export default function SettingsTab({ onChange }: { onChange?: (s: Settings) => 
   }
 
   return (
+    <>
+    <section className="paper settings">
+      <h2>Подача</h2>
+      <label className={`choice${serious ? " choice--on" : ""}`}>
+        <input type="checkbox" checked={serious} onChange={(e) => onSerious(e.target.checked)} />
+        <span className="choice__text">
+          <b>Серьёзный режим</b>
+          <span className="choice__note">
+            Без шуток: обычные названия (raw, stg, «Догрузить», «Спросить») и без галочки про ст. 51.
+            Цифры и доклады те же. Выбор хранится в этом браузере.
+          </span>
+        </span>
+      </label>
+    </section>
     <section className="paper settings">
       <h2>Модель</h2>
       <p className="hint">Ей агент отвечает на вопросы и пишет описания категорий ошибок.</p>
@@ -84,5 +106,6 @@ export default function SettingsTab({ onChange }: { onChange?: (s: Settings) => 
           </p>
         </div>
     </section>
+    </>
   );
 }

@@ -340,3 +340,17 @@ footer { margin-top: 44px; text-align: center; color: rgba(243, 231, 198, 0.6); 
 .unknown { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .unknown li { border: 2px solid var(--paper-line); border-radius: 6px; padding: 6px 8px; background: #fbf4df; display: flex; flex-direction: column; gap: 6px; }
 .unknown code { font-size: 0.82rem; overflow-wrap: anywhere; }
+
+/* Галочка про ст. 51: без неё «Доложить» не нажать */
+.oath { margin-top: 10px; font-size: 0.95rem; }
+.oath--pending { color: var(--red); }
+.oath--pending input { animation: oath-nudge 2.4s ease-in-out infinite; }
+@keyframes oath-nudge { 0%, 88%, 100% { transform: none; } 92% { transform: scale(1.25); } 96% { transform: scale(0.95); } }
+.settings + .settings { margin-top: 18px; }
+
+/* Счётчики типа на вкладке ошибок */
+.counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin: 18px 0 6px; }
+.counts div { background: var(--paper-2, #fff8e6); border: 1px dashed var(--line, #c9b98f); border-radius: 6px; padding: 6px 10px; }
+.counts dt { font-size: 0.78rem; color: var(--muted); }
+.counts dd { margin: 2px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.counts__title { margin: 22px 0 0; font-family: var(--hand); font-size: 1.2rem; }

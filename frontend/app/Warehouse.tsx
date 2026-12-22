@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { Freshness, LayerFreshness, LoadJob, LoadStage } from "./types";
+import type { Voice } from "./voice";
 
 function ru(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -28,11 +29,11 @@ function stagePct(s: LoadStage): number {
 }
 
 // Компактная плашка слоя: «RAW по 21.12.2026 · вчера»
-function Layer({ name, f, today }: { name: string; f: LayerFreshness; today: string }) {
+function Layer({ name, hint, f, today }: { name: string; hint: string; f: LayerFreshness; today: string }) {
   const lag = f.exists ? lagDays(f.max_date, today) : null;
   const level = lag === null ? "bad" : lag <= 1 ? "ok" : lag <= 3 ? "warn" : "bad";
   return (
-    <span className={`layer layer--${level}`} title={f.exists ? `данные с ${ru(f.min_date)}` : "таблицы нет"}>
+    <span className={`layer layer--${level}`} title={`${hint}${f.exists ? `; данные с ${ru(f.min_date)}` : ""}`}>
       <span className="layer__name">{name}</span>
       <span className="layer__date">{f.exists ? `по ${ru(f.max_date)}` : "нет таблицы"}</span>
       <span className="layer__lag">{lagText(lag)}</span>
@@ -40,17 +41,17 @@ function Layer({ name, f, today }: { name: string; f: LayerFreshness; today: str
   );
 }
 
-function Bar({ s }: { s: LoadStage }) {
+function Bar({ s, title }: { s: LoadStage; title: string }) {
   const pct = stagePct(s);
   return (
     <div className={`bar bar--${s.status}`}>
       <div className="bar__head">
-        <span>{s.title}</span>
+        <span>{title}</span>
         <span className="bar__count">
           {s.total > 0 ? `${s.done} / ${s.total}` : s.status === "done" ? "нечего делать" : "…"}
         </span>
       </div>
-      <div className="bar__track" role="progressbar" aria-label={s.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+      <div className="bar__track" role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
         <div className="bar__fill" style={{ width: `${pct}%` }} />
       </div>
     </div>
@@ -58,7 +59,7 @@ function Bar({ s }: { s: LoadStage }) {
 }
 
 // Одна строка о догрузке: общий прогресс + текущий этап; этапы — по «подробнее»
-function JobStrip({ job, onClose }: { job: LoadJob; onClose: () => void }) {
+function JobStrip({ job, v, onClose }: { job: LoadJob; v: Voice; onClose: () => void }) {
   const [open, setOpen] = useState(false);
   const running = job.status === "running";
   const total = Math.round(job.stages.reduce((a, s) => a + stagePct(s), 0) / Math.max(job.stages.length, 1));
@@ -68,12 +69,12 @@ function JobStrip({ job, onClose }: { job: LoadJob; onClose: () => void }) {
 
   let text: string;
   if (running) {
-    text = `Догружаю ${period}: ${current ? current.title.toLowerCase() : "готовлюсь"}`;
+    text = `${v.jobRunning} ${period}: ${current ? v.stage(current).toLowerCase() : "готовлюсь"}`;
     if (current && current.total > 0) text += ` ${current.done}/${current.total}`;
   } else if (job.status === "done") {
-    text = `Догрузка завершена${period ? ` (${period})` : ""}. ${job.message ?? ""}`;
+    text = v.jobDone(job);
   } else {
-    text = `Догрузка прервана${current ? ` на этапе «${current.title}»` : ""}: ${job.error ?? "причина неизвестна"}`;
+    text = v.jobError(current ? v.stage(current) : null, job.error ?? "причина неизвестна");
   }
 
   return (
@@ -100,13 +101,17 @@ function JobStrip({ job, onClose }: { job: LoadJob; onClose: () => void }) {
       )}
       {open && (
         <div className="jobstrip__details">
-          {job.stg_from && <p className="job__msg">raw: {period}, stg пересобирается с {ru(job.stg_from)}</p>}
+          {job.stg_from && (
+            <p className="job__msg">
+              {v.raw}: {period}, {v.stg} пересобирается с {ru(job.stg_from)}
+            </p>
+          )}
           {job.stages.map((s) => (
-            <Bar key={s.key} s={s} />
+            <Bar key={s.key} s={s} title={v.stage(s)} />
           ))}
         </div>
       )}
-      {!running && noFiles.length > 0 && <p className="job__msg">Нет файлов на шаре: {noFiles.join(", ")}</p>}
+      {!running && noFiles.length > 0 && <p className="job__msg">{v.noFiles}: {noFiles.join(", ")}</p>}
     </div>
   );
 }
@@ -117,7 +122,9 @@ export default function Warehouse({
   job,
   starting,
   onLoad,
+  v,
 }: {
+  v: Voice;
   freshness: Freshness | null;
   error: string | null;
   job: LoadJob | null;
@@ -133,13 +140,13 @@ export default function Warehouse({
   return (
     <div className="dwh" aria-label="Актуальность локального DWH">
       <div className="dwh__row">
-        <span className="dwh__title hand">DWH:</span>
+        <span className="dwh__title hand">{v.dwh}</span>
         {error && <span className="job__error">{error}</span>}
-        {!freshness && !error && <span className="hint">сверяю даты…</span>}
+        {!freshness && !error && <span className="hint">{v.checkingDates}</span>}
         {freshness && (
           <>
-            <Layer name="raw" f={freshness.raw} today={freshness.today} />
-            <Layer name="stg" f={freshness.stg} today={freshness.today} />
+            <Layer name={v.raw} hint={v.rawTitle} f={freshness.raw} today={freshness.today} />
+            <Layer name={v.stg} hint={v.stgTitle} f={freshness.stg} today={freshness.today} />
           </>
         )}
         <button
@@ -147,12 +154,12 @@ export default function Warehouse({
           className={`dwh__load ${stale && !running ? "dwh__load--urgent" : ""}`}
           onClick={onLoad}
           disabled={running || starting || !freshness}
-          title="Догрузить с шары с крайней даты по сегодня и пересобрать stg"
+          title={v.loadTitle}
         >
-          {running ? "Догружаю…" : starting ? "Запускаю…" : "Догрузить"}
+          {running ? v.loading : starting ? v.starting : v.load}
         </button>
       </div>
-      {job && job.started_at !== hidden && <JobStrip job={job} onClose={() => setHidden(job.started_at)} />}
+      {job && job.started_at !== hidden && <JobStrip job={job} v={v} onClose={() => setHidden(job.started_at)} />}
     </div>
   );
 }

@@ -52,6 +52,7 @@ export type LoadJob = {
   date_to?: string;
   stg_from?: string;
   message?: string;
+  lost_rows?: number; // строк CSV, которые не удалось разобрать
   error?: string | null;
   stages: LoadStage[];
   days: LoadDay[];
@@ -104,8 +105,16 @@ export type CategoryStat = {
 
 export type TypeStat = {
   object_type: string;
-  total_messages: number;
+  records: number; // все события типа за период
   unique_objects: number;
+  total_messages: number; // события с текстом
+  unique_messages: number; // разных шаблонов сообщений
+  errors: number; // события severity=error
+  unique_errors: number; // разных шаблонов ошибок
+  msg_repeat_avg: number; // одно сообщение приходит в среднем N раз
+  msg_repeat_max: number;
+  err_repeat_avg: number; // одна ошибка у одного объекта — в среднем N раз
+  err_repeat_max: number;
   error_messages: number;
   error_objects: number;
   share_error_messages: number;

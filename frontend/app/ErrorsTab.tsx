@@ -116,10 +116,22 @@ function TypeTable({
   descriptions: ErrorStats["descriptions"];
 }) {
   return (
+    <>
+    <h3 className="counts__title">{t.object_type}</h3>
+    <dl className="counts" aria-label={`Счётчики: ${t.object_type}`}>
+      <div><dt>Записей</dt><dd>{n(t.records)}</dd></div>
+      <div><dt>Объектов</dt><dd>{n(t.unique_objects)}</dd></div>
+      <div><dt>Сообщений / разных</dt><dd>{n(t.total_messages)} / {n(t.unique_messages)}</dd></div>
+      <div><dt>Ошибок / разных</dt><dd>{n(t.errors)} / {n(t.unique_errors)}</dd></div>
+      <div title="Сколько раз приходит одно и то же сообщение (по шаблону)">
+        <dt>Повтор сообщения</dt><dd>×{t.msg_repeat_avg} · макс ×{n(t.msg_repeat_max)}</dd>
+      </div>
+      <div title="Сколько раз одна и та же ошибка повторяется у одного объекта">
+        <dt>Повтор ошибки у объекта</dt><dd>×{t.err_repeat_avg} · макс ×{n(t.err_repeat_max)}</dd>
+      </div>
+    </dl>
     <table className="stats">
-      <caption>
-        {t.object_type}: {n(t.total_messages)} сообщ. · {n(t.unique_objects)} уникальных объектов
-      </caption>
+      <caption>Категории</caption>
       <thead>
         <tr>
           <th>Категория</th>
@@ -132,7 +144,7 @@ function TypeTable({
       </thead>
       <tbody>
         <tr className="stats__total">
-          <td>Итого ошибок</td>
+          <td>Итого по категориям</td>
           <td>{n(t.error_messages)}</td>
           <td>{t.share_error_messages}%</td>
           <td>{n(t.error_objects)}</td>
@@ -158,6 +170,7 @@ function TypeTable({
         ))}
       </tbody>
     </table>
+    </>
   );
 }
 

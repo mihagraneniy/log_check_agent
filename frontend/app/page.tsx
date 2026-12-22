@@ -6,6 +6,7 @@ import type { AskResponse, Freshness, LoadJob } from "./types";
 import SettingsTab from "./SettingsTab";
 import Warehouse from "./Warehouse";
 import ErrorsTab from "./ErrorsTab";
+import { PLAYFUL, SERIOUS, useSerious } from "./voice";
 
 const POLL_MS = 1500;
 
@@ -41,6 +42,10 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<"ask" | "errors" | "settings">("ask");
   const [copied, setCopied] = useState(false);
+  const [serious, setSerious] = useSerious();
+  const v = serious ? SERIOUS : PLAYFUL;
+  const [oath, setOath] = useState(false);   // галочка про ст. 51 (только в шуточном режиме)
+  const sworn = !v.oath || oath;
   const answerRef = useRef<HTMLElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -125,7 +130,7 @@ export default function Home() {
   async function ask(e?: React.FormEvent, text?: string) {
     e?.preventDefault();
     const q = (text ?? question).trim();
-    if (!q || loading) return;
+    if (!q || loading || !sworn) return;
     if (text) setQuestion(text);
     setLoading(true);
     setError(null);
@@ -160,31 +165,31 @@ export default function Home() {
         <div className="topbar__main">
           <div className="topbar__title">
             <h1>Товарищ Майор</h1>
-            <span className="topbar__motto hand">Чего нет в хранилище — того не было.</span>
+            <span className="topbar__motto hand">{v.motto}</span>
           </div>
-          <Warehouse freshness={freshness} error={freshError} job={job} starting={starting} onLoad={startLoad} />
+          <Warehouse v={v} freshness={freshness} error={freshError} job={job} starting={starting} onLoad={startLoad} />
         </div>
       </header>
 
       <nav className="tabs">
         <button type="button" className={`tabs__tab ${tab === "ask" ? "tabs__tab--active" : ""}`} onClick={() => setTab("ask")}>
-          Вопрос
+          {v.tabs[0]}
         </button>
         <button type="button" className={`tabs__tab ${tab === "errors" ? "tabs__tab--active" : ""}`} onClick={() => setTab("errors")}>
-          Ошибки
+          {v.tabs[1]}
         </button>
         <button type="button" className={`tabs__tab ${tab === "settings" ? "tabs__tab--active" : ""}`} onClick={() => setTab("settings")}>
-          Настройки
+          {v.tabs[2]}
         </button>
       </nav>
 
       {tab === "errors" && <ErrorsTab />}
-      {tab === "settings" && <SettingsTab />}
+      {tab === "settings" && <SettingsTab serious={serious} onSerious={setSerious} />}
 
       {tab === "ask" && (<>
       <form ref={formRef} className="paper statement" onSubmit={ask}>
         <label htmlFor="q" className="hand">
-          Изложите суть вопроса, гражданин:
+          {v.askLabel}
         </label>
         <textarea
           id="q"
@@ -198,7 +203,7 @@ export default function Home() {
         />
         <div className="examples" aria-label="Частые вопросы">
           {EXAMPLES.map((ex) => (
-            <button key={ex} type="button" className="chip" disabled={loading} onClick={() => void ask(undefined, ex)}>
+            <button key={ex} type="button" className="chip" disabled={loading || !sworn} title={sworn ? undefined : "Сначала отметьте, что ст. 51 разъяснена"} onClick={() => void ask(undefined, ex)}>
               {ex}
             </button>
           ))}
@@ -212,28 +217,34 @@ export default function Home() {
             />
             подробная диагностика объекта
           </label>
-          <span className="hint">Ctrl+Enter — доложить без промедления</span>
-          <button type="submit" disabled={loading || !question.trim()}>
-            {loading ? "Поднимаю логи…" : "Доложить"}
+          <span className="hint">{v.hint}</span>
+          <button type="submit" disabled={loading || !question.trim() || !sworn}>
+            {loading ? v.asking : v.ask}
           </button>
         </div>
+        {v.oath && (
+          <label className={`check oath ${oath ? "" : "oath--pending"}`}>
+            <input type="checkbox" checked={oath} onChange={(e) => setOath(e.target.checked)} />
+            {v.oath}
+          </label>
+        )}
       </form>
 
       <section ref={answerRef} className="answer" aria-live="polite">
-      {loading && <p className="status hand">Товарищ майор поднимает логи…</p>}
+      {loading && <p className="status hand">{v.thinking}</p>}
 
       {error && !loading && (
         <p className="paper status status--error">
-          <b>Связь со штабом потеряна:</b> {error}
+          <b>{v.lostConnection}</b> {error}
         </p>
       )}
 
       {result && !loading && (
         <article className="folder">
-          <div className="folder__tab hand">Дело № {caseNumber(result.question)}</div>
+          <div className="folder__tab hand">{v.caseNo} {caseNumber(result.question)}</div>
           <div className="folder__body">
             <span className={`stamp ${result.grounded ? "stamp--ok" : "stamp--no"}`}>
-              {result.grounded ? "Из хранилища" : "В деле не значится"}
+              {result.grounded ? v.stampOk : v.stampNo}
             </span>
             <p className="folder__question">«{result.question}»</p>
             {result.notice && <p className="folder__notice">⚠️ {result.notice}</p>}
@@ -272,7 +283,7 @@ export default function Home() {
       </section>
       </>)}
 
-      <footer className="hand">Все вопросы фиксируются. Данные — из локального DWH.</footer>
+      <footer className="hand">{v.footer}</footer>
     </main>
   );
 }
