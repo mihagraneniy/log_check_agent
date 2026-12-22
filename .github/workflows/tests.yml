@@ -15,7 +15,16 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - run: python -m compileall -q log_check_agent
-      - run: pytest -q
+      - name: pytest (упавшие тесты — в аннотациях, их видно без входа в GitHub)
+        run: |
+          set +e
+          pytest -q -rfE --tb=short 2>&1 | tee pytest.log
+          code=${PIPESTATUS[0]}
+          if [ $code -ne 0 ]; then
+            grep -E "^(FAILED|ERROR) " pytest.log | head -30 | sed "s/^/::error::/"
+            grep -E "^E  " pytest.log | head -30 | sed "s/^/::warning::/"
+          fi
+          exit $code
 
   frontend:
     runs-on: ubuntu-latest
@@ -66,15 +75,20 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Подготовка, как перед F5 (Python через uv, как на машине без Python)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Подготовка, как перед F5, в Constrained Language Mode (как под AppLocker/WDAC)
         shell: pwsh
-        env:
-          LCA_FORCE_UV: "1"
         run: |
           Copy-Item .env.example .env
-          Add-Content .env "WITH_LOCAL=0"
-          powershell -NoProfile -ExecutionPolicy Bypass -File .vscode/prepare.ps1
-          if ($LASTEXITCODE -ne 0) { throw "подготовка упала" }
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "`$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; & .\.vscode\prepare.ps1; exit `$LASTEXITCODE" *> prepare.log
+          $code = $LASTEXITCODE
+          Get-Content prepare.log
+          if ($code -ne 0) {
+            Get-Content prepare.log | Select-Object -Last 15 | ForEach-Object { "::error::$_" }
+            exit 1
+          }
           if (-not (Test-Path .venv\Scripts\python.exe)) { throw "venv не создан" }
           .venv\Scripts\python -c "import log_check_agent.api, sklearn; print('импорт ок')"
           if ($LASTEXITCODE -ne 0) { throw "зависимости не встали" }

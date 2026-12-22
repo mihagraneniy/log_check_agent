@@ -25,4 +25,3 @@ crm_logs/*
 !certs/.gitkeep
 !crm_logs/.gitkeep
 
-.tools/
