@@ -103,3 +103,10 @@ def test_stale_for():
     assert not stale_for(fr, "2026-09-30")
     assert not stale_for(fr, None)
     assert stale_for({"stg": {"max_date": None}}, "2026-01-01")
+
+
+def test_dwh_engine_uses_psycopg2():
+    """SQLAlchemy 2.1 для «postgresql://» по умолчанию берёт psycopg 3, которого нет в зависимостях."""
+    from log_check_agent.etl.dwh_utils import connect_to_dwh
+    engine = connect_to_dwh(user="u", password="p@ss", host="h", port="5432", database="d")
+    assert engine.dialect.driver == "psycopg2"

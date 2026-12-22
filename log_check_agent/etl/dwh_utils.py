@@ -47,7 +47,8 @@ def connect_to_dwh(
         resolved[key] = value
 
     url = (
-        f"postgresql://{quote_plus(resolved['user'])}:{quote_plus(resolved['password'])}"
+        # Драйвер явно: SQLAlchemy 2.1 для «postgresql://» по умолчанию берёт psycopg 3, а у нас psycopg2
+        f"postgresql+psycopg2://{quote_plus(resolved['user'])}:{quote_plus(resolved['password'])}"
         f"@{resolved['host']}:{resolved['port']}/{resolved['database']}"
     )
     return create_engine(url)
