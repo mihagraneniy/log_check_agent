@@ -1,4 +1,6 @@
 {
   "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
+  // Activate.ps1 запрещён политикой выполнения скриптов; F5 и так берёт python из .venv
+  "python.terminal.activateEnvironment": false,
   "files.exclude": { "**/__pycache__": true }
 }

@@ -8,9 +8,9 @@
       "request": "launch",
       "python": "${workspaceFolder}/.venv/Scripts/python.exe",
       "module": "uvicorn",
-      "args": ["log_check_agent.api:app", "--host", "127.0.0.1", "--port", "8000", "--workers", "1"],
+      "args": ["log_check_agent.api:app", "--app-dir", "${workspaceFolder}", "--host", "127.0.0.1", "--port", "8000", "--workers", "1"],
       "cwd": "${workspaceFolder}",
-      "env": { "PYTHONUTF8": "1" },
+      "env": { "PYTHONUTF8": "1", "PYTHONPATH": "${workspaceFolder}" },
       "preLaunchTask": "Подготовка",
       "serverReadyAction": {
         "pattern": "Uvicorn running on (https?://\\S+)",

@@ -6,6 +6,7 @@ $Root = Split-Path $PSScriptRoot -Parent
 Set-Location $Root
 & chcp.com 65001 > $null
 $env:PYTHONUTF8 = "1"
+$env:PYTHONPATH = $Root   # пакет log_check_agent — из корня проекта
 
 $Py = Join-Path $Root ".venv\Scripts\python.exe"
 
@@ -40,6 +41,14 @@ if (-not (Test-Path $stamp) -or (Get-Content $stamp -Raw) -ne (Get-Content "requ
     Copy-Item "requirements.txt" $stamp
 }
 
-# 4. Проверка окружения — не блокирует запуск, проблемы видны здесь и на странице
+# 4. Пакет проекта импортируется? Если нет — показать, где Python его искал
+& $Py -c "import log_check_agent"
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Python не видит пакет log_check_agent. Папка пакета есть: $(Test-Path (Join-Path $Root 'log_check_agent\__init__.py'))" -ForegroundColor Red
+    & $Py -c "import sys; print('sys.path:'); [print('  ', p) for p in sys.path]"
+    exit 1
+}
+
+# 5. Проверка окружения — не блокирует запуск, проблемы видны здесь и на странице
 & $Py -m log_check_agent --check-env
 exit 0
