@@ -154,7 +154,13 @@ def render_log_classification(res):
     if total:
         cov = (total - unc) / total * 100
         icon = "✅" if unc == 0 else "⚠️"
-        lines.append(f"{icon} Покрытие правилами: {cov:.1f}% (не распознано {unc} из {total}).")
+        by_model = res.get("classified_by_model", 0)
+        how = f"правила + модель/разметка ({by_model} сообщ.)" if by_model else "правила"
+        lines.append(f"{icon} Покрытие ({how}): {cov:.1f}% (не распознано {unc} из {total}).")
+    descs = _descriptions([c["category"] for c in cats])
+    if descs:
+        lines += ["", "Что это значит:"]
+        lines += [f"  • {c} — {d}" for c, d in descs]
     ex = res.get("unclassified_examples") or []
     if ex:
         lines += ["", "Примеры нераспознанных сообщений:"]
@@ -321,7 +327,77 @@ def render_object_details(res, mode="normal"):
     return "\n".join(lines)
 
 
+_SOURCE = {"rules": "правила", "label": "разметка", "model": "модель", "none": "—"}
+
+
+def _descriptions(categories, limit=10):
+    """[(категория, описание)] из кеша описаний (их пишет выбранная модель)."""
+    try:
+        from .errors.store import get_descriptions
+        have = get_descriptions()
+    except Exception:  # noqa: BLE001 — нет файла/папки: просто без описаний
+        return []
+    return [(c, have[c]["text"]) for c in categories[:limit] if c in have]
+
+
+def _stats_block(b, scope):
+    lines = [f"▌ {b['object_type']}: всего {b['total_messages']} сообщ. "
+             f"по {b['unique_objects']} уникальным объектам",
+             f"  {scope}: {b['error_messages']} сообщ. ({b['share_error_messages']}% всех) · "
+             f"{b['error_objects']} об. ({b['share_error_objects']}% уникальных)"]
+    for i, c in enumerate(b["categories"][:10], 1):
+        lines.append(f"  {i}. {c['category']} — {c['messages']} сообщ. ({c['share_messages']}% всех) · "
+                     f"{c['objects']} об. ({c['share_objects']}% уникальных) "
+                     f"[{_SOURCE.get(c['source'], c['source'])}]")
+    if len(b["categories"]) > 10:
+        lines.append(f"  … и ещё категорий: {len(b['categories']) - 10}")
+    return lines
+
+
+def render_error_stats(res):
+    if "error" in res:
+        return "Докладываю: " + res["error"]
+    f = res.get("filters", {})
+    lines = [f"Докладываю: статистика ошибок {_period_str(f)}{_filters_str(f)}."]
+    warn = _period_warning(f)
+    if warn:
+        lines.append(warn)
+    if res.get("truncated"):
+        lines.append("⚠️ Данных очень много — обработана часть, цифры занижены.")
+    by_type = res.get("by_type") or []
+    if not by_type:
+        lines.append("Сообщений за период не найдено.")
+        return "\n".join(lines)
+
+    scope = "ошибки и предупреждения" if res.get("errors_only", True) else "все сообщения"
+    lines.append("Доли: от всех сообщений типа и от уникальных объектов типа за период.")
+    blocks = ([res["overall"]] if len(by_type) > 1 else []) + by_type
+    for b in blocks:
+        lines += [""] + _stats_block(b, scope)
+
+    descs = _descriptions([c["category"] for c in res["overall"]["categories"]])
+    if descs:
+        lines += ["", "Что это значит:"]
+        lines += [f"  • {c} — {d}" for c, d in descs]
+
+    unknown = res.get("unknown_templates") or []
+    clf = (res.get("classifier") or {})
+    meta = clf.get("meta") or {}
+    lines.append("")
+    if clf.get("trained"):
+        lines.append(f"Классификатор: правила + модель от {meta.get('trained_at', '?')[:16].replace('T', ' ')}"
+                     f" ({meta.get('samples', 0)} шаблонов, ручных меток: {clf.get('labels', 0)}).")
+    else:
+        lines.append("Классификатор: только правила — модель ещё не обучена.")
+    if unknown:
+        lines.append(f"Нераспознанных шаблонов: {len(unknown)}+ — разметьте их на вкладке «Ошибки» "
+                     "и переобучите модель.")
+    lines.append("Одно сообщение может попасть в несколько категорий — доли в сумме бывают > 100%.")
+    return "\n".join(lines)
+
+
 RENDERERS = {
+    "get_error_stats": render_error_stats,
     "get_crm_errors": render_errors_summary,
     "get_status_overview": render_status_overview,
     "get_top_errors": render_top_errors,

@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import Major, { type Mood } from "./Major";
 import type { AskResponse, Freshness, LoadJob } from "./types";
-import SettingsPanel from "./SettingsPanel";
+import SettingsTab from "./SettingsTab";
 import Warehouse from "./Warehouse";
+import ErrorsTab from "./ErrorsTab";
 
 const POLL_MS = 1500;
 
@@ -21,6 +22,7 @@ const TOOL_NAMES: Record<string, string> = {
   get_crm_errors: "записи с ошибками",
   classify_log_errors: "лог НСИ",
   get_object_details: "пайплайн объекта",
+  get_error_stats: "статистика ошибок",
 };
 
 export default function Home() {
@@ -29,6 +31,7 @@ export default function Home() {
   const [result, setResult] = useState<AskResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [tab, setTab] = useState<"ask" | "errors" | "settings">("ask");
 
   // ——— актуальность DWH и догрузка ———
   const [freshness, setFreshness] = useState<Freshness | null>(null);
@@ -142,8 +145,6 @@ export default function Home() {
         </div>
       </header>
 
-      <SettingsPanel />
-
       <Warehouse
         freshness={freshness}
         error={freshError}
@@ -152,6 +153,22 @@ export default function Home() {
         onLoad={startLoad}
       />
 
+      <nav className="tabs">
+        <button type="button" className={`tabs__tab ${tab === "ask" ? "tabs__tab--active" : ""}`} onClick={() => setTab("ask")}>
+          Вопрос
+        </button>
+        <button type="button" className={`tabs__tab ${tab === "errors" ? "tabs__tab--active" : ""}`} onClick={() => setTab("errors")}>
+          Ошибки
+        </button>
+        <button type="button" className={`tabs__tab ${tab === "settings" ? "tabs__tab--active" : ""}`} onClick={() => setTab("settings")}>
+          Настройки
+        </button>
+      </nav>
+
+      {tab === "errors" && <ErrorsTab />}
+      {tab === "settings" && <SettingsTab />}
+
+      {tab === "ask" && (<>
       <form className="paper statement" onSubmit={ask}>
         <label htmlFor="q" className="hand">
           Изложите суть вопроса, гражданин:
@@ -160,7 +177,7 @@ export default function Home() {
           id="q"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Например: ошибки по контрагентам за сентябрь 2026"
+          placeholder="Например: статистика ошибок по типам за сентябрь 2026"
           rows={3}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.form?.requestSubmit();
@@ -210,6 +227,7 @@ export default function Home() {
           </div>
         </article>
       )}
+      </>)}
 
       <footer className="hand">Все вопросы фиксируются. Данные — из локального DWH.</footer>
     </main>

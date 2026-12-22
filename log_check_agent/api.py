@@ -5,6 +5,7 @@
 """
 
 import logging
+import threading
 from datetime import date
 from functools import lru_cache
 
@@ -169,3 +170,111 @@ def put_settings(req: SettingsRequest) -> dict:
         raise HTTPException(400, f"{info['title']}: {info['reason']}")
     settings.set_provider(req.provider)
     return settings.describe()
+
+
+# ---------------- Классификатор ошибок ----------------
+DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
+
+
+class PeriodRequest(BaseModel):
+    date_from: str | None = Field(default=None, pattern=DATE_PATTERN)
+    date_to: str | None = Field(default=None, pattern=DATE_PATTERN)
+    object_type: str | None = Field(default=None, max_length=50)
+
+
+class StatsRequest(PeriodRequest):
+    errors_only: bool = True
+
+
+class LabelRequest(BaseModel):
+    template: str = Field(min_length=1, max_length=400)
+    category: str = Field(min_length=1, max_length=100)
+
+
+class DescribeItem(BaseModel):
+    category: str = Field(min_length=1, max_length=100)
+    samples: list[str] = Field(default_factory=list, max_length=5)
+
+
+class DescribeRequest(BaseModel):
+    items: list[DescribeItem] = Field(min_length=1, max_length=20)
+    force: bool = False        # перегенерировать уже описанные
+
+
+_train_lock = threading.Lock()
+
+
+@app.get("/errors/model")
+def errors_model() -> dict:
+    from .errors.classifier import status
+    return status()
+
+
+@app.post("/errors/train")
+def errors_train(req: PeriodRequest) -> dict:
+    """Обучение на сообщениях stg за период (по умолчанию — за всё время)."""
+    from .errors import classifier
+    if not _train_lock.acquire(blocking=False):
+        raise HTTPException(409, "Обучение уже идёт")
+    try:
+        try:
+            counts = classifier.fetch_message_counts(req.date_from, req.date_to, req.object_type)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Не удалось прочитать сообщения для обучения: %s", e)
+            raise HTTPException(503, "Хранилище недоступно") from None
+        try:
+            meta = classifier.train(counts, period=req.model_dump())
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        return {**classifier.status(), "meta": meta}
+    finally:
+        _train_lock.release()
+
+
+@app.post("/errors/stats")
+def errors_stats(req: StatsRequest) -> dict:
+    from .errors.stats import get_error_stats
+    from .errors.store import get_descriptions
+    try:
+        res = get_error_stats(req.date_from, req.date_to, req.object_type, req.errors_only)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Статистика ошибок не получена: %s", e)
+        raise HTTPException(503, "Хранилище недоступно") from None
+    res["descriptions"] = get_descriptions()
+    return res
+
+
+@app.post("/errors/describe")
+def errors_describe(req: DescribeRequest) -> dict:
+    """Описания категорий выбранной моделью (той же, что отвечает на вопросы)."""
+    from .errors.describe import ensure
+    provider = settings.get_provider()
+    try:
+        llm = _llm(provider)
+    except RuntimeError as e:
+        raise HTTPException(503, str(e)) from None
+    got = ensure(llm, [(i.category, i.samples) for i in req.items],
+                 settings.model_label(provider), limit=len(req.items), force=req.force)
+    return {"descriptions": got, "model": settings.model_label(provider)}
+
+
+@app.get("/errors/labels")
+def errors_labels() -> dict:
+    from .errors.store import list_labels
+    return {"labels": list_labels()}
+
+
+@app.post("/errors/labels")
+def errors_label_add(req: LabelRequest) -> dict:
+    from .errors import classifier, store
+    n = store.set_label(req.template, req.category)
+    classifier.reload()        # разметка действует сразу, даже без переобучения
+    return {"labels": n}
+
+
+@app.delete("/errors/labels")
+def errors_label_delete(template: str) -> dict:
+    from .errors import classifier, store
+    removed = store.delete_label(template)
+    classifier.reload()
+    return {"removed": removed}

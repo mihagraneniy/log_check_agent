@@ -162,6 +162,12 @@ def guess_tools(text):
                 break
 
     calls = []
+    # статистика ошибок по типам: доли от всех сообщений и от уникальных объектов
+    want_stats = bool(re.search(
+        r"статистик\w*\s+(?:по\s+)?ошиб|ошиб\w*\s+в\s+разрез|ошиб\w*.{0,40}\b(?:дол[яиюе]|процент)"
+        r"|дол[яиюе]\s+ошиб|процент\w*\s+ошиб", low))
+    if want_stats:
+        calls.append(("get_error_stats", dict(base)))
     want_classify = bool(re.search(r"заявк|классифиц|сколько\s+пришло", low))
     if want_classify:
         calls.append(("classify_log_errors", dict(base)))
@@ -169,7 +175,7 @@ def guess_tools(text):
         calls.append(("get_top_errors", {"order": "desc", "top_n": 10, **base}))
     if re.search(r"редк|минимальн|худш", low):
         calls.append(("get_top_errors", {"order": "asc", "top_n": 10, **base}))
-    if not want_classify and re.search(
+    if not want_classify and not want_stats and re.search(
             r"статист|статус|успеш|сводк|итог|сколько|распредел|вид|что по", low):
         calls.append(("get_status_overview", dict(base)))
     if not calls and (dates or period or

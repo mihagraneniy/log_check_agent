@@ -62,5 +62,17 @@ def get_object_details(
     return crm_data.get_object_details(guid)
 
 
+@tool
+def get_error_stats(
+    date_from: DateArg = None,
+    date_to: DateArg = None,
+    object_type: ObjectTypeArg = None,
+    errors_only: Annotated[bool, "true — только ошибки и предупреждения, false — все сообщения"] = True,
+) -> dict:
+    """Статистика ошибок по типам объектов: категории (правила + обученная модель), число и доля от всех сообщений типа, число и доля от уникальных объектов типа. Слова «статистика ошибок», «доля», «процент», «в разрезе типов» — это он."""
+    from .errors.stats import get_error_stats as _stats
+    return _stats(date_from, date_to, object_type, errors_only)
+
+
 TOOLS = {t.name: t for t in (get_status_overview, get_top_errors, get_crm_errors,
-                             classify_log_errors, get_object_details)}
+                             classify_log_errors, get_object_details, get_error_stats)}

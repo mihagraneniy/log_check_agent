@@ -312,11 +312,19 @@ def classify_log_errors(date_from=None, date_to=None, object_type=None, top_n=12
     cat_objs = defaultdict(set)   # категория -> {guid}
     obj_cats = {}                 # guid -> {категории}
     unc_count, unc_examples, seen_unc = 0, [], set()
+    by_model = 0
+
+    # Правила + ручная разметка + обученная модель (если есть) — см. errors/classifier.py
+    from .errors.classifier import get_classifier
+    clf = get_classifier()
 
     for r in rows:
         oid = r.get("id")
         text = r.get("error_text") or ""
-        cats = classify_log_message(text)
+        c = clf.classify(text)
+        cats = c.categories
+        if c.source in ("model", "label"):
+            by_model += 1
         if not cats:
             unc_count += 1
             t = text.strip()
@@ -352,5 +360,6 @@ def classify_log_errors(date_from=None, date_to=None, object_type=None, top_n=12
             key=lambda x: (-x["messages"], x["category"]))[:top_n],
         "unclassified_messages": unc_count,
         "unclassified_examples": unc_examples[:10],
+        "classified_by_model": by_model,
     }
 

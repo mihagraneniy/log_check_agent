@@ -12,6 +12,7 @@
 
 import json
 import logging
+import os
 import re
 from datetime import date
 
@@ -208,7 +209,10 @@ class CrmAgent:
             executed.append((name, args, execute_tool(name, args)))
             done.add(_akey(name, args))
 
-        # 3) Ответ — детерминированный рендер из данных БД
+        # 3) Описания категорий ошибок — выбранной моделью (кешируются, цифр модель не видит)
+        self._describe_errors(executed)
+
+        # 4) Ответ — детерминированный рендер из данных БД
         self.last_executed = executed
         if executed:
             answer = sanitize_output(render_combined(executed, mode=self.mode))
@@ -223,6 +227,25 @@ class CrmAgent:
                 and re.search(r"(?i)(ошиб|запис|статус|сделк|контрагент|объект|успешн)", text))):
             return NO_DATA_ANSWER
         return text or HELP_ANSWER
+
+    def model_label(self):
+        name = getattr(self.llm, "model_name", None) or getattr(self.llm, "model_path", None)
+        return os.path.basename(str(name)) if name else "модель"
+
+    def _describe_errors(self, executed):
+        items = []
+        for name, _, res in executed:
+            if name == "get_error_stats" and isinstance(res, dict) and "overall" in res:
+                samples = res.get("samples") or {}
+                items += [(c["category"], samples.get(c["category"], []))
+                          for c in res["overall"]["categories"]]
+        if not items:
+            return
+        try:
+            from .errors.describe import ensure
+            ensure(self.llm, items, self.model_label())
+        except Exception as e:  # noqa: BLE001 — без описаний отчёт всё равно нужен
+            log.warning("Описания ошибок не получены: %s", e)
 
     def _plan(self, user_input):
         """Ответ модели с tool_calls. Модель недоступна — None, дальше работает фолбэк."""

@@ -73,3 +73,54 @@ export type Settings = {
   provider: ProviderId;
   providers: ProviderInfo[];
 };
+
+// ——— классификатор ошибок ———
+export type ClassifierMeta = {
+  trained_at: string;
+  samples: number;
+  manual_labels: number;
+  templates: number;
+  unlabeled_templates: number;
+  classes: Record<string, number>;
+  metrics: { accuracy: number; f1_macro: number; test_size: number } | null;
+  threshold: number;
+};
+
+export type ClassifierStatus = {
+  trained: boolean;
+  meta: ClassifierMeta | null;
+  labels: number;
+  threshold: number;
+};
+
+export type CategoryStat = {
+  category: string;
+  source: "rules" | "label" | "model" | "none";
+  messages: number;
+  share_messages: number; // % от всех сообщений типа
+  objects: number;
+  share_objects: number; // % от уникальных объектов типа
+};
+
+export type TypeStat = {
+  object_type: string;
+  total_messages: number;
+  unique_objects: number;
+  error_messages: number;
+  error_objects: number;
+  share_error_messages: number;
+  share_error_objects: number;
+  categories: CategoryStat[];
+};
+
+export type ErrorStats = {
+  filters: { date_from: string | null; date_to: string | null; object_type: string | null };
+  errors_only: boolean;
+  truncated: boolean;
+  by_type: TypeStat[];
+  overall: TypeStat;
+  samples: Record<string, string[]>;
+  unknown_templates: { template: string; messages: number; objects: number }[];
+  classifier: ClassifierStatus;
+  descriptions: Record<string, { text: string; model: string; generated_at: string }>;
+};

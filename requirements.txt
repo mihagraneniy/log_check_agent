@@ -8,3 +8,6 @@ uvicorn>=0.30
 duckdb>=1.0
 pandas>=2.0
 sqlalchemy>=2.0
+# Классификатор ошибок
+scikit-learn>=1.4
+joblib>=1.3

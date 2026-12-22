@@ -12,9 +12,8 @@ async function detail(r: Response): Promise<string> {
   }
 }
 
-// Настройки: какой моделью отвечает агент — LiteLLM-прокси или локальная GGUF
-export default function SettingsPanel({ onChange }: { onChange?: (s: Settings) => void }) {
-  const [open, setOpen] = useState(false);
+// Вкладка «Настройки»: какой моделью агент отвечает на вопросы и пишет описания ошибок
+export default function SettingsTab({ onChange }: { onChange?: (s: Settings) => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,20 +51,11 @@ export default function SettingsPanel({ onChange }: { onChange?: (s: Settings) =
     }
   }
 
-  const current = settings?.providers.find((p) => p.id === settings.provider);
-
   return (
-    <section className="settings">
-      <button
-        type="button"
-        className="settings__toggle"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        ⚙ Модель: {current ? current.title : "…"}
-      </button>
-      {open && (
-        <div className="paper settings__body" role="radiogroup" aria-label="Модель агента">
+    <section className="paper settings">
+      <h2>Модель</h2>
+      <p className="hint">Ей агент отвечает на вопросы и пишет описания категорий ошибок.</p>
+        <div className="settings__body" role="radiogroup" aria-label="Модель агента">
           {settings?.providers.map((p) => (
             <label
               key={p.id}
@@ -93,7 +83,6 @@ export default function SettingsPanel({ onChange }: { onChange?: (s: Settings) =
             Выбор сохраняется на сервере. Локальная модель при первом вопросе грузится десятки секунд.
           </p>
         </div>
-      )}
     </section>
   );
 }
