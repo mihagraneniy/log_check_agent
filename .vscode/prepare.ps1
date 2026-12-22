@@ -30,7 +30,8 @@ if (-not (Test-Path $Py)) {
 $stamp = ".venv\requirements.installed.txt"
 if (-not (Test-Path $stamp) -or (Get-Content $stamp -Raw) -ne (Get-Content "requirements.txt" -Raw)) {
     Write-Host "Ставлю зависимости (первый раз — пара минут)..."
-    & $Py -m pip install --disable-pip-version-check -r requirements.txt
+    # Медленный канал к PyPI: ждём дольше и повторяем, скачанное берётся из кеша pip
+    & $Py -m pip install --disable-pip-version-check --timeout 120 --retries 10 -r requirements.txt
     if ($LASTEXITCODE -ne 0) { Write-Host "pip install не прошёл" -ForegroundColor Red; exit 1 }
     Copy-Item "requirements.txt" $stamp
 }
