@@ -36,9 +36,10 @@ jobs:
         run: |
           set +e
           pytest -q -rfEs --tb=short 2>&1 | tee pytest.log
+          code=${PIPESTATUS[0]}   # сразу после pytest: любая следующая команда его перезапишет
           # сквозной тест SQL не должен тихо пропускаться
           if grep -q "SKIPPED.*test_sql_pg" pytest.log; then echo "::error::test_sql_pg пропущен"; exit 1; fi
-          code=${PIPESTATUS[0]}
+          grep -E "^[0-9]+ (passed|failed)" pytest.log | tail -1 | sed "s/^/::notice::pytest: /"
           if [ $code -ne 0 ]; then
             grep -E "^(FAILED|ERROR) " pytest.log | head -30 | sed "s/^/::error::/"
             grep -E "^E  " pytest.log | head -30 | sed "s/^/::warning::/"
