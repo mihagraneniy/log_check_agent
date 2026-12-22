@@ -147,3 +147,17 @@ def test_error_stats_use_same_period(dwh):
     # день события «кривой даты» взят из папки: 15-е, а не выпал из периода
     totals15, _, _, _ = fetch("2026-09-15", "2026-09-15")
     assert {t["object_type"]: t["records"] for t in totals15} == {"Контрагенты": 4, "Сделки": 4}
+
+
+def test_old_stg_without_src_row_gets_column(dwh):
+    """База, собранная старой версией: колонки src_row нет — отчёт не должен падать."""
+    from sqlalchemy import text
+
+    from log_check_agent import db
+    from log_check_agent.crm_data import get_object_details
+    with dwh["engine"].begin() as conn:
+        conn.execute(text("drop view if exists stg.v_crm_object_status cascade"))
+        conn.execute(text("alter table stg.crm_log_events drop column src_row"))
+    db._migrated = False
+    res = get_object_details(A)
+    assert res["status"] == "Исправлено" and res["total_events"] == 4
