@@ -54,7 +54,9 @@ def wait(runner, timeout=5):
 
 def test_raw_from_last_date_inclusive_stg_from_min():
     ops = FakeOps(raw_max=iso(3), stg_max=iso(5), no_files={iso(0)})
-    job = wait(CatchupRunner(ops).start())
+    runner = CatchupRunner(ops)
+    runner.start()
+    job = wait(runner)
     assert job["status"] == "done"
     # последний загруженный день грузится заново; сегодня без файлов — пропуск
     assert ops.loaded == [iso(3), iso(2), iso(1)]
@@ -69,7 +71,9 @@ def test_raw_from_last_date_inclusive_stg_from_min():
 
 def test_error_stops_and_hides_connection_details():
     ops = FakeOps(raw_max=iso(2), stg_max=iso(2), fail_on=iso(1))
-    job = wait(CatchupRunner(ops).start())
+    runner = CatchupRunner(ops)
+    runner.start()
+    job = wait(runner)
     assert job["status"] == "error"
     assert ops.loaded == [iso(2)] and ops.rebuilt == []      # дальше не пошли
     assert "dwh.local" not in job["error"] and "10.1.2.3" not in job["error"]
