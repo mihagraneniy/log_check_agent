@@ -11,6 +11,19 @@
 4. Что модель не запросила, добирает regex-фолбэк. Он же отвечает, если модель недоступна.
 5. Отчёт собирается из данных БД по шаблону. Цифры в нём пишет не модель.
 
+## Актуальность и догрузка DWH
+
+Цепочка: шара `<CRM_LOGS_ROOT>\ГГГГ\ГГГГ-ММ\ГГГГ-ММ-ДД\*.csv` → `raw.crm_logs_raw` → `stg.crm_log_events` → view `stg.v_crm_object_status`.
+
+- При открытии фронт показывает крайнюю `ingest_date` отдельно для raw и для stg. Они могут расходиться: дневной Prefect-флоу пересобирает только raw.
+- Если вопрос касается периода позже крайней даты в stg, API запускает фоновую догрузку. То же делает кнопка «Догрузить».
+  - raw догружается с крайней даты включительно по сегодня. Последний день перезаливается, потому что мог лечь не целиком. Дни без файлов пропускаются.
+  - stg пересобирается с меньшей из двух дат: крайней даты stg и начала догрузки raw. view пересобирать не нужно.
+- Прогресс показывается по этапам: поиск файлов, чтение CSV, загрузка в raw, пересборка stg. Первая же ошибка останавливает загрузку, следующий запуск начнёт с новой крайней даты.
+- Одновременно идёт только одна догрузка на процесс, поэтому uvicorn запускается с одним воркером. Машина, где работает API, должна видеть шару.
+
+ETL перенесён из `agent/` (`dwh_utils`, дневная часть `load_crm_logs`, `stg_crm`) в `log_check_agent/etl/`. SQL в нём не менялся.
+
 ## Инструменты
 
 | Инструмент | Что даёт |
@@ -39,7 +52,7 @@ copy .env.example .env   # заполнить LITELLM_* и DWH_*
 Фронт взят из rag_study_project, вкладки загрузки документов в нём нет. Он работает в режиме «вопрос — ответ», история между вопросами не хранится.
 
 ```powershell
-.venv\Scripts\uvicorn log_check_agent.api:app --port 8000   # API: POST /ask, GET /health
+.venv\Scripts\uvicorn log_check_agent.api:app --port 8000   # API: /ask, /freshness, /load, /health
 cd frontend; npm ci; npm run dev                            # UI: http://localhost:3000
 ```
 
@@ -56,7 +69,8 @@ print(agent.ask("сколько заявок создано по физлица�
 ## Структура
 
 - `log_check_agent/agent.py` — цикл агента
-- `log_check_agent/api.py` — FastAPI для фронта
+- `log_check_agent/api.py` — FastAPI для фронта (/ask, /freshness, /load)
+- `log_check_agent/etl/` — актуальность DWH и фоновая догрузка
 - `frontend/` — Next.js UI
 - `log_check_agent/tools.py` — LangChain-инструменты
 - `log_check_agent/llm.py` — `ChatOpenAI` поверх LiteLLM

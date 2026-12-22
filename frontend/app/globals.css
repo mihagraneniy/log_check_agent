@@ -165,6 +165,47 @@ button:focus-visible, textarea:focus-visible { outline: 3px dashed var(--gold); 
   white-space: pre-wrap;
   font: 0.9rem/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
+.folder__notice {
+  margin: 0 0 12px; padding: 8px 12px;
+  background: #fff3c4; border: 2px dashed var(--red); border-radius: 6px;
+  font-size: 0.95rem;
+}
+
+/* ——— актуальность DWH и догрузка ——— */
+.warehouse { padding: 14px 20px 16px; margin-bottom: 22px; transform: rotate(-0.3deg); display: flex; flex-direction: column; gap: 10px; }
+.warehouse__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.warehouse__title { font-size: 1.35rem; }
+.warehouse button { padding: 6px 16px; font-size: 1.1rem; }
+.layers { display: flex; gap: 12px; flex-wrap: wrap; }
+.layer {
+  flex: 1 1 200px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  padding: 6px 12px; border: 2px solid var(--ink); border-radius: 8px 4px 10px 6px; background: #fbf4df;
+}
+.layer__name { font: 700 1.4rem/1 var(--title); text-transform: uppercase; }
+.layer__date { font-weight: 700; }
+.layer__lag { font-family: var(--hand); margin-left: auto; }
+.layer--ok .layer__lag { color: var(--stamp-ok); }
+.layer--warn .layer__lag { color: var(--kraft-dark); }
+.layer--bad .layer__lag { color: var(--red); }
+
+.job { display: flex; flex-direction: column; gap: 8px; border-top: 2px dashed var(--paper-line); padding-top: 10px; }
+.job__title { font-size: 1.15rem; }
+.job__period { font-family: var(--body); font-size: 0.85rem; color: var(--muted); }
+.job__msg { margin: 0; font-size: 0.9rem; color: var(--muted); }
+.job__error { margin: 0; font-size: 0.9rem; color: var(--red); }
+.bar__head { display: flex; justify-content: space-between; font-size: 0.92rem; }
+.bar__count { font-family: var(--hand); color: var(--muted); }
+.bar__track { height: 14px; border: 2px solid var(--ink); border-radius: 7px; background: #fbf4df; overflow: hidden; }
+.bar__fill { height: 100%; background: var(--gold); transition: width 0.4s ease; }
+.bar--running .bar__fill {
+  background: repeating-linear-gradient(-45deg, var(--gold) 0 10px, #f0c75e 10px 20px);
+  background-size: 28px 28px; animation: stripes 0.8s linear infinite;
+}
+.bar--done .bar__fill { background: var(--stamp-ok); }
+.bar--error .bar__fill { background: var(--red); }
+.bar--pending { opacity: 0.55; }
+@keyframes stripes { to { background-position: 28px 0; } }
+
 .folder__tools { margin: 10px 2px 0; font-family: var(--hand); color: var(--muted); font-size: 0.95rem; }
 .check { display: inline-flex; align-items: center; gap: 8px; font-family: var(--hand); color: var(--muted); cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--red); }

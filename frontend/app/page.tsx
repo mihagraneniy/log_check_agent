@@ -1,8 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Major, { type Mood } from "./Major";
-import type { AskResponse } from "./types";
+import type { AskResponse, Freshness, LoadJob } from "./types";
+import Warehouse from "./Warehouse";
+
+const POLL_MS = 1500;
 
 // Номер «дела» стабилен для одного и того же вопроса
 function caseNumber(text: string): string {
@@ -26,6 +29,67 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  // ——— актуальность DWH и догрузка ———
+  const [freshness, setFreshness] = useState<Freshness | null>(null);
+  const [freshError, setFreshError] = useState<string | null>(null);
+  const [job, setJob] = useState<LoadJob | null>(null);
+  const [starting, setStarting] = useState(false);
+
+  const loadFreshness = useCallback(async () => {
+    try {
+      const r = await fetch("/api/freshness", { cache: "no-store" });
+      if (!r.ok) throw new Error(r.status === 503 ? "хранилище недоступно" : `код ${r.status}`);
+      const f = (await r.json()) as Freshness;
+      setFreshness(f);
+      setJob(f.job);
+      setFreshError(null);
+    } catch (err) {
+      setFreshError(`Не удалось сверить даты: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, []);
+
+  // При открытии — сразу актуальность
+  useEffect(() => {
+    void loadFreshness();
+  }, [loadFreshness]);
+
+  // Пока идёт догрузка — опрашиваем статус; по окончании перечитываем даты
+  const running = job?.status === "running";
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(async () => {
+      try {
+        const r = await fetch("/api/load", { cache: "no-store" });
+        const j = ((await r.json()) as { job: LoadJob | null }).job;
+        setJob(j);
+        if (j?.status !== "running") void loadFreshness();
+      } catch {
+        /* временная потеря связи — попробуем на следующем тике */
+      }
+    }, POLL_MS);
+    return () => clearInterval(t);
+  }, [running, loadFreshness]);
+
+  async function startLoad() {
+    setStarting(true);
+    try {
+      const r = await fetch("/api/load", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      if (r.status === 409) {
+        await loadFreshness();
+        return;
+      }
+      setJob(((await r.json()) as { job: LoadJob | null }).job);
+    } catch (err) {
+      setFreshError(`Догрузка не запущена: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setStarting(false);
+    }
+  }
+
   const mood: Mood = loading
     ? "thinking"
     : error
@@ -47,7 +111,9 @@ export default function Home() {
         body: JSON.stringify({ question, diagnostic }),
       });
       if (!r.ok) throw new Error(`штаб ответил кодом ${r.status}`);
-      setResult((await r.json()) as AskResponse);
+      const res = (await r.json()) as AskResponse;
+      setResult(res);
+      if (res.load_started) void loadFreshness(); // покажет прогресс догрузки
     } catch (err) {
       setResult(null);
       setError(err instanceof Error ? err.message : String(err));
@@ -71,6 +137,14 @@ export default function Home() {
           </p>
         </div>
       </header>
+
+      <Warehouse
+        freshness={freshness}
+        error={freshError}
+        job={job}
+        starting={starting}
+        onLoad={startLoad}
+      />
 
       <form className="paper statement" onSubmit={ask}>
         <label htmlFor="q" className="hand">
@@ -118,6 +192,7 @@ export default function Home() {
               {result.grounded ? "Из хранилища" : "В деле не значится"}
             </span>
             <p className="folder__question">«{result.question}»</p>
+            {result.notice && <p className="folder__notice">⚠️ {result.notice}</p>}
             <div className="folder__answer">
               <pre className="report">{result.answer}</pre>
             </div>

@@ -4,3 +4,7 @@ psycopg2-binary>=2.9
 python-dotenv>=1.0
 fastapi>=0.115
 uvicorn>=0.30
+# ETL догрузки логов (шара -> raw -> stg)
+duckdb>=1.0
+pandas>=2.0
+sqlalchemy>=2.0
