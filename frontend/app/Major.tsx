@@ -1,5 +1,5 @@
 // Товарищ Майор — наивный плакатный портрет. Настроение меняет брови, глаза и рот.
-// error — что-то сломалось: глаза крестиками, усы дыбом
+// error — что-то сломалось: глаза крестиками, злые брови
 export type Mood = "idle" | "thinking" | "found" | "shrug" | "error";
 
 const INK = "#161616";
@@ -20,13 +20,9 @@ const MOUTH: Record<Mood, string> = {
   error: "M84 171 L90 166 L96 172 L102 166 L108 172 L114 167",
 };
 
-// Усы: обычные и «дыбом»
+
+// Усы одни на все настроения
 const MUSTACHE = "M62 160 Q78 144 100 154 Q122 144 138 160 Q126 166 112 160 Q100 166 88 160 Q74 166 62 160 Z";
-// Ярость: кончики чуть кверху, край лохматый, по высоте — как обычные усы
-const MUSTACHE_UP =
-  "M56 144 L62 150 L64 146 L70 152 L74 148 L80 153 L84 149 L90 154 L94 150 L100 155 L106 150 L110 154 " +
-  "L116 149 L120 153 L126 148 L130 152 L136 146 L138 150 L144 144 L142 151 Q134 159 122 159 L118 162 " +
-  "L114 158 L108 162 L104 158 L100 161 L96 158 L92 162 L86 158 L82 162 L78 159 Q66 159 58 151 Z";
 
 export default function Major({ mood = "idle" }: { mood?: Mood }) {
   const eyeDy = mood === "thinking" ? 5 : 0;
@@ -79,8 +75,7 @@ export default function Major({ mood = "idle" }: { mood?: Mood }) {
         {/* нос-картошка */}
         <path d="M92 124 Q86 148 94 152 Q100 156 108 152 Q114 146 106 124" fill="#e08f74" />
         {/* усы */}
-        <path className={mood === "error" ? "major__mustache--up" : undefined}
-          d={mood === "error" ? MUSTACHE_UP : MUSTACHE} fill="#3b2a1c" />
+        <path d={MUSTACHE} fill="#3b2a1c" />
         <path d={MOUTH[mood]} fill="none" strokeWidth={4} />
         {/* фуражка */}
         <g transform="translate(0 -14)">
