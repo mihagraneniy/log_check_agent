@@ -110,10 +110,12 @@ export default function Home() {
     }
   }
 
+  // Любая поломка — связь со штабом, хранилище, догрузка — майор в ярости
+  const broken = Boolean(error || freshError || job?.status === "error");
   const mood: Mood = loading
     ? "thinking"
-    : error
-      ? "shrug"
+    : broken
+      ? "error"
       : result
         ? result.grounded
           ? "found"

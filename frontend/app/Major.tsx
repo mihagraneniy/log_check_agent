@@ -1,5 +1,6 @@
 // Товарищ Майор — наивный плакатный портрет. Настроение меняет брови, глаза и рот.
-export type Mood = "idle" | "thinking" | "found" | "shrug";
+// error — что-то сломалось: глаза крестиками, усы дыбом
+export type Mood = "idle" | "thinking" | "found" | "shrug" | "error";
 
 const INK = "#161616";
 
@@ -8,6 +9,7 @@ const BROWS: Record<Mood, [string, string]> = {
   thinking: ["M66 104 L92 108", "M108 108 L134 104"],
   found: ["M66 108 Q80 104 92 108", "M108 100 Q122 90 134 100"],
   shrug: ["M66 108 Q78 100 92 100", "M108 100 Q122 100 134 108"],
+  error: ["M64 98 L94 110", "M106 110 L136 98"],
 };
 
 const MOUTH: Record<Mood, string> = {
@@ -15,7 +17,13 @@ const MOUTH: Record<Mood, string> = {
   thinking: "M92 169 Q100 165 108 169",
   found: "M88 166 Q100 176 114 164",
   shrug: "M88 170 Q94 164 100 170 Q106 176 112 170",
+  error: "M84 171 L90 166 L96 172 L102 166 L108 172 L114 167",
 };
+
+// Усы: обычные и «дыбом»
+const MUSTACHE = "M62 160 Q78 144 100 154 Q122 144 138 160 Q126 166 112 160 Q100 166 88 160 Q74 166 62 160 Z";
+const MUSTACHE_UP =
+  "M60 162 L52 142 L68 154 L68 134 L80 152 L86 132 L94 150 L100 134 L106 150 L114 132 L120 152 L132 134 L132 154 L148 142 L140 162 Q122 168 112 162 Q100 168 88 162 Q78 168 60 162 Z";
 
 export default function Major({ mood = "idle" }: { mood?: Mood }) {
   const eyeDy = mood === "thinking" ? 5 : 0;
@@ -53,18 +61,23 @@ export default function Major({ mood = "idle" }: { mood?: Mood }) {
         <path className="major__brow" d={browL} fill="none" strokeWidth={7} />
         <path className="major__brow" d={browR} fill="none" strokeWidth={7} />
         {/* глаза */}
-        <g className="major__eyes" fill={INK} stroke="none">
-          <circle cx="80" cy={122 + eyeDy} r="5.5" />
-          <circle cx="120" cy={122 + eyeDy} r="5.5" />
-        </g>
+        {mood === "error" ? (
+          <g className="major__xeyes" fill="none" strokeWidth={5}>
+            <path d="M73 115 L87 129 M87 115 L73 129" />
+            <path d="M113 115 L127 129 M127 115 L113 129" />
+          </g>
+        ) : (
+          <g className="major__eyes" fill={INK} stroke="none">
+            <circle cx="80" cy={122 + eyeDy} r="5.5" />
+            <circle cx="120" cy={122 + eyeDy} r="5.5" />
+          </g>
+        )}
         </g>
         {/* нос-картошка */}
         <path d="M92 124 Q86 148 94 152 Q100 156 108 152 Q114 146 106 124" fill="#e08f74" />
         {/* усы */}
-        <path
-          d="M62 160 Q78 144 100 154 Q122 144 138 160 Q126 166 112 160 Q100 166 88 160 Q74 166 62 160 Z"
-          fill="#3b2a1c"
-        />
+        <path className={mood === "error" ? "major__mustache--up" : undefined}
+          d={mood === "error" ? MUSTACHE_UP : MUSTACHE} fill="#3b2a1c" />
         <path d={MOUTH[mood]} fill="none" strokeWidth={4} />
         {/* фуражка */}
         <g transform="translate(0 -14)">
