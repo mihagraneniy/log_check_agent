@@ -151,10 +151,19 @@ export type FlowRow = {
   objects: number;
   events: number;
   errors: number;
-  ok: number; // ошибок не было
+  error_objects: number; // уникальных объектов с ошибкой
+  ok: number; // ошибок не было (с первой попытки)
   fixed: number; // ошибки были, последняя попытка прошла
   failed: number; // последняя попытка — ошибка
-  requests: number; // создана заявка НСИ
+  request_events: number;
+  requests: number; // уникальных объектов с заявкой НСИ
+  max_attempts: number; // сколько раз отправляли один объект — максимум
+  avg_attempts: number;
+  first_try_pct: number;
+  failed_before_fix: number | null; // срывов до успеха у исправленных
+  fix_avg_h: number | null; // время исправления, часы
+  fix_median_h: number | null;
+  fix_max_h: number | null;
 };
 
 export type FlowStats = {

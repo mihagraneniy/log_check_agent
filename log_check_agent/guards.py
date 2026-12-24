@@ -180,7 +180,8 @@ def guess_tools(text):
     if re.search(r"редк|минимальн|худш", low):
         calls.append(("get_top_errors", {"order": "asc", "top_n": 10, **base}))
     if not want_classify and not want_stats and not want_flow and re.search(
-            r"статист|статус|успеш|сводк|итог|сколько|распредел|вид|что по", low):
+            r"статист|статус|успеш|сводк|итог|сколько|распредел|вид|что по|обстанов|ситуац|положени"
+            r"|доклад|отч[её]т|картин|как\s+дела|как\s+прошл|руковод", low):
         calls.append(("get_status_overview", dict(base)))
     if not calls and (dates or period or
                       re.search(r"ошибк|сделк|объект|контрагент|crm|месяц|год|лог", low)):

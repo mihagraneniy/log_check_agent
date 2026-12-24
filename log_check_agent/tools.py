@@ -20,7 +20,7 @@ ObjectTypeArg = Annotated[
 @tool
 def get_status_overview(date_from: DateArg = None, date_to: DateArg = None,
                         object_type: ObjectTypeArg = None) -> dict:
-    """Обстановка за период: сколько объектов успешно, исправлено (ошибки были, последняя попытка прошла) и в ошибке сейчас, разбивка по типам объектов."""
+    """Обстановка / сводка / итоги для руководства за период: сколько объектов поступило, прошло, застряло, где и почему, скорость исправления, вывод. Слова «обстановка», «сводка», «как дела», «итоги», «статистика за день» — это он."""
     return crm_data.get_status_overview(date_from, date_to, object_type)
 
 

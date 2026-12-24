@@ -368,3 +368,6 @@ footer { margin-top: 44px; text-align: center; color: rgba(243, 231, 198, 0.6); 
 .clusters h3 { margin: 0 0 4px; font-family: var(--hand); font-size: 1.1rem; }
 .linkish { background: none; border: none; color: var(--red); text-decoration: underline; cursor: pointer; padding: 0; box-shadow: none; }
 .clusters input[type="text"] { flex: 1; min-width: 260px; }
+.flow__uniq { color: var(--muted); font-size: 0.82em; white-space: nowrap; }
+.flow { font-size: 0.9rem; }
+.errors__card { overflow-x: auto; }

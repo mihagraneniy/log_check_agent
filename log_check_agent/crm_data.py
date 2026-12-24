@@ -10,6 +10,7 @@
 статус по всей истории объекта и для отчётов за период не годится).
 """
 
+import logging
 import re
 from collections import Counter, defaultdict
 from datetime import date, datetime
@@ -31,6 +32,7 @@ from .config import MAX_COMBOS_SHOWN, MAX_LOG_ROWS
 from .db import run as _run
 
 TYPE_FALLBACK = "(без типа)"
+log = logging.getLogger(__name__)
 
 
 def _iso(v):
@@ -62,7 +64,8 @@ def _objects_sql(where):
         ),
         last_ev AS (
             SELECT DISTINCT ON (guid_crm)
-                   guid_crm, severity AS last_severity, session_ts AS last_ts, ingest_date AS last_ingest
+                   guid_crm, severity AS last_severity, session_ts AS last_ts, ingest_date AS last_ingest,
+                   msg AS last_msg
             FROM ev
             ORDER BY guid_crm, {EVENT_ORDER_DESC}
         )
@@ -70,6 +73,7 @@ def _objects_sql(where):
                coalesce(nullif(trim(a.object_type), ''), '{TYPE_FALLBACK}') AS object_type,
                a.events, a.errors_cnt, a.missing_fields, a.error_messages,
                l.last_ts, coalesce(l.last_ts::date, l.last_ingest) AS last_day,
+               CASE WHEN l.last_severity = 'error' THEN l.last_msg END AS last_error,
                CASE WHEN l.last_severity = 'error' THEN '{STATUS_ERROR}'
                     WHEN a.errors_cnt > 0          THEN '{STATUS_FIXED}'
                     WHEN a.has_warning             THEN '{STATUS_WARNING}'
@@ -106,7 +110,33 @@ def get_status_overview(date_from=None, date_to=None, object_type=None):
         "unique_objects": len(rows),
         "categories": cats,
         "by_object_type": by_type,
+        "top_reasons": _stuck_reasons(rows),
+        "flow": _flow_or_none(date_from, date_to, object_type),
     }
+
+
+def _stuck_reasons(rows, top=5):
+    """Почему застряли: категория последней ошибки у объектов «в ошибке» — [(причина, объектов)]."""
+    from .errors.classifier import classify_message
+    reasons = Counter()
+    for r in rows:
+        if r["status"] != STATUS_ERROR:
+            continue
+        text = r.get("last_error") or ""
+        cats = classify_message(text) if text.strip() else []
+        for c in cats or [normalize_error_message(text, max_len=90) if text.strip() else "причина не указана"]:
+            reasons[c] += 1
+    return reasons.most_common(top)
+
+
+def _flow_or_none(date_from, date_to, object_type):
+    """Повторы и скорость исправления для сводки; без них сводка всё равно строится."""
+    try:
+        from .flow import get_flow_stats
+        return get_flow_stats(date_from, date_to, object_type)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Поток для сводки не получен: %s", e)
+        return None
 
 
 def get_top_errors(date_from=None, date_to=None, object_type=None, status=None,

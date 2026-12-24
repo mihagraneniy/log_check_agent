@@ -85,6 +85,9 @@ def test_load_counts_every_row(dwh):
 def test_status_is_by_last_attempt_in_period(dwh):
     from log_check_agent.crm_data import get_status_overview
     day15 = get_status_overview("2026-09-15", "2026-09-15")
+    # почему застряли: категория последней ошибки (правила) или её текст
+    assert dict(day15["top_reasons"]) == {"ИНН: не прошло контрольное число": 1, "Не указано поле [Сумма]": 1}
+    assert day15["flow"]["total"]["objects"] == 3
     assert day15["unique_objects"] == 3
     assert {k: v["objects"] for k, v in day15["categories"].items()} == \
         {"success": 1, "fixed": 0, "error": 2, "other": 0}
@@ -167,13 +170,19 @@ def test_flow_stats_total_and_by_day(dwh):
     from log_check_agent.flow import get_flow_stats
     res = get_flow_stats("2026-09-15", "2026-09-16")
     t = {r["object_type"]: r for r in res["by_type"]}
-    assert (t["Контрагенты"]["objects"], t["Контрагенты"]["ok"], t["Контрагенты"]["fixed"]) == (2, 1, 1)
-    assert t["Контрагенты"]["requests"] == 1
-    assert (t["Сделки"]["objects"], t["Сделки"]["failed"]) == (1, 1)
-    assert res["total"]["objects"] == 3
+    k = t["Контрагенты"]
+    assert (k["objects"], k["ok"], k["fixed"], k["failed"]) == (2, 1, 1, 0)
+    assert (k["events"], k["errors"], k["error_objects"]) == (6, 1, 1)
+    assert (k["request_events"], k["requests"]) == (1, 1)
+    assert (k["max_attempts"], k["avg_attempts"], k["first_try_pct"]) == (2, 1.5, 50)
+    # A: первая ошибка 15.09 10:00, первое успешное событие после неё — 16.09 09:00
+    assert (k["fix_avg_h"], k["fix_median_h"], k["fix_max_h"], k["failed_before_fix"]) == (23.0, 23.0, 23.0, 1.0)
+    d = t["Сделки"]
+    assert (d["objects"], d["failed"], d["errors"], d["fix_avg_h"]) == (1, 1, 3, None)
+    assert res["total"]["objects"] == 3 and res["total"]["fix_avg_h"] == 23.0
 
     by_day = get_flow_stats("2026-09-15", "2026-09-16", by="day")
-    days = {d["day"]: d["total"] for d in by_day["days"]}
+    days = {x["day"]: x["total"] for x in by_day["days"]}
     # 15-го A ещё в ошибке, 16-го — только успешные события A
     assert (days["2026-09-15"]["objects"], days["2026-09-15"]["failed"]) == (3, 2)
     assert (days["2026-09-16"]["objects"], days["2026-09-16"]["ok"]) == (1, 1)

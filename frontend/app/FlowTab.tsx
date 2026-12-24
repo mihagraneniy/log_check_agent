@@ -22,6 +22,23 @@ function presets() {
   ];
 }
 
+// 5.2 -> «5,2 ч», 0.3 -> «18 мин», 50 -> «2,1 сут»
+function dur(h: number | null) {
+  if (h === null) return "—";
+  if (h < 1) return `${Math.max(Math.round(h * 60), 1)} мин`;
+  if (h < 48) return `${h >= 10 ? Math.round(h) : h.toFixed(1).replace(".", ",")} ч`;
+  return `${(h / 24).toFixed(1).replace(".", ",")} сут`;
+}
+
+// «записей (уникальных объектов)»
+function Pair({ a, b }: { a: number; b: number }) {
+  return (
+    <>
+      {n(a)} <span className="flow__uniq">({n(b)})</span>
+    </>
+  );
+}
+
 function Cells({ r }: { r: FlowRow }) {
   const pct = r.objects ? Math.round((r.failed / r.objects) * 100) : 0;
   return (
@@ -33,8 +50,30 @@ function Cells({ r }: { r: FlowRow }) {
         {n(r.failed)}
         {r.failed > 0 && <span className="flow__pct"> {pct}%</span>}
       </td>
-      <td>{r.requests ? n(r.requests) : "—"}</td>
-      <td className="muted">{n(r.events)}</td>
+      <td>
+        <Pair a={r.events} b={r.objects} />
+      </td>
+      <td>{r.errors ? <Pair a={r.errors} b={r.error_objects} /> : "—"}</td>
+      <td>{r.requests ? <Pair a={r.request_events} b={r.requests} /> : "—"}</td>
+      <td title={`в среднем ×${r.avg_attempts}`}>
+        ×{n(r.max_attempts)} <span className="flow__uniq">ср. ×{r.avg_attempts}</span>
+      </td>
+      <td>{r.first_try_pct}%</td>
+      <td
+        title={
+          r.fix_avg_h === null
+            ? "исправленных нет"
+            : `медиана ${dur(r.fix_median_h)}, максимум ${dur(r.fix_max_h)}; срывов до успеха в среднем ${r.failed_before_fix}`
+        }
+      >
+        {dur(r.fix_avg_h)}
+        {r.fix_avg_h !== null && (
+          <span className="flow__uniq">
+            {" "}
+            мед. {dur(r.fix_median_h)} · макс {dur(r.fix_max_h)}
+          </span>
+        )}
+      </td>
     </>
   );
 }
@@ -42,11 +81,15 @@ function Cells({ r }: { r: FlowRow }) {
 const HEAD_CELLS = (
   <>
     <th>Объектов</th>
-    <th title="Ошибок не было">✅ Успешно</th>
+    <th title="Ошибок не было — прошли с первой попытки">✅ Успешно</th>
     <th title="Ошибки были, последняя попытка прошла">🔧 Исправлено</th>
     <th title="Последняя попытка закончилась ошибкой">❌ В ошибке</th>
-    <th>Заявок НСИ</th>
-    <th>Событий</th>
+    <th title="Событий в логе (уникальных объектов)">Записей (об.)</th>
+    <th title="Событий-ошибок (уникальных объектов с ошибкой)">Ошибок (об.)</th>
+    <th title="Сообщений о заявке НСИ (уникальных объектов)">Заявок НСИ (об.)</th>
+    <th title="Сколько раз отправляли один объект: максимум и среднее">Повторов</th>
+    <th title="Доля объектов без единой ошибки">С 1-й попытки</th>
+    <th title="От первой ошибки объекта до первого успешного события после последней ошибки">Исправление, ср.</th>
   </>
 );
 
@@ -86,8 +129,8 @@ export default function FlowTab() {
       <div className="errors__card">
         <h2>Поток в интеграцию</h2>
         <p className="hint">
-          Сколько объектов каждого типа пришло и чем закончилась их обработка. Статус — по последней попытке в
-          выбранном периоде.
+          Сколько объектов каждого типа пришло и чем закончилась их обработка; в скобках — уникальных объектов
+          (guid). Статус — по последней попытке в выбранном периоде. Наведите на заголовок — пояснение.
         </p>
         <div className="errors__row">
           {presets().map((p) => (

@@ -85,3 +85,41 @@ def test_combined_sections_and_not_found():
     ]
     text = render_combined(executed)
     assert "Раздел 1" in text and "Раздел 2" in text
+
+
+def test_overview_for_management():
+    """Обстановка: итог с оценкой, где застряло, причины, скорость, вывод."""
+    res = {
+        "filters": {"date_from": "2026-12-23", "date_to": "2026-12-23", "object_type": None},
+        "unique_objects": 605,
+        "categories": {"success": {"objects": 548}, "fixed": {"objects": 24},
+                       "error": {"objects": 33}, "other": {"objects": 0}},
+        "by_object_type": [
+            {"object_type": "Контрагенты", "status": "Успешно", "objects": 360},
+            {"object_type": "Контрагенты", "status": "Исправлено", "objects": 21},
+            {"object_type": "Контрагенты", "status": "Ошибка", "objects": 31},
+            {"object_type": "Сделки", "status": "Успешно", "objects": 188},
+            {"object_type": "Сделки", "status": "Исправлено", "objects": 3},
+            {"object_type": "Сделки", "status": "Ошибка", "objects": 2},
+        ],
+        "top_reasons": [("ИНН: не прошло контрольное число", 18), ("Не указано поле [Сумма]", 9)],
+        "flow": {"total": {"max_attempts": 7, "avg_attempts": 1.3, "fix_avg_h": 5.2, "fix_median_h": 2.0}},
+    }
+    text = render_combined([("get_status_overview", {}, res)])
+    assert text.startswith("Докладываю обстановку за 23.12.2026.")
+    assert "ИТОГ: 🟡 требует внимания." in text
+    assert "Поступило объектов: 605." in text
+    assert "Прошли: 572 (95%) — с первой попытки 548, после исправления 24." in text
+    assert "Застряли: 33 (5%)." in text
+    assert "• Контрагенты — 31 из 412 (8%)" in text
+    assert "1. ИНН: не прошло контрольное число — 18 об." in text
+    assert "ошибку исправляют в среднем за 5,2 ч (медиана 2,0 ч)" in text
+    assert "Контрагенты  412 / 381 / 31" in text
+    assert "Вывод: доля застрявших заметная" in text and "Начать с: Контрагенты" in text
+
+
+def test_overview_question_routes_to_summary():
+    from log_check_agent.guards import guess_tools
+    for q in ("Обстановка за вчера", "как дела за 15.09.2026", "сводка для руководства за неделю"):
+        calls, _ = guess_tools(q)
+        assert calls and calls[0][0] == "get_status_overview", q

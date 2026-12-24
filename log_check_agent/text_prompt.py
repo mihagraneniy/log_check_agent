@@ -7,7 +7,7 @@ TEXT_TOOLS_PROMPT = """Ты — лаконичный русскоязычный 
 TOOL: {"name": "имя", "args": {...}}
 
 Инструменты:
-- get_status_overview — сколько объектов успешно / исправлено / в ошибке, по типам. args: date_from, date_to, object_type
+- get_status_overview — обстановка / сводка для руководства: поступило, прошло, застряло, где и почему. Слова «обстановка», «сводка», «как дела», «итоги» — это он. args: date_from, date_to, object_type
 - get_top_errors — самые частые (order="desc") или редкие ("asc") ошибки. args: order, top_n, source ("fields"/"messages"), date_from, date_to, object_type, status
 - get_crm_errors — объекты, у которых последняя попытка за период закончилась ошибкой. args: date_from, date_to, object_type
 - classify_log_errors — разбор лога НСИ: сколько сообщений пришло, по скольким созданы заявки, какие ошибки. args: date_from, date_to, object_type. Слова «заявки», «сколько пришло», «классификация» — это он.

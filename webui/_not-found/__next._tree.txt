@@ -1,4 +1,4 @@
-:HL["/_next/static/chunks/1d8d64qe1av7k.css","style"]
+:HL["/_next/static/chunks/0-g4yubl5h6ac.css","style"]
 2:[["children",{"s":"__PAGE__","h":160}]]
 1:[["children",{"s":"/_not-found","h":96,"c":"$Q2"}]]
-0:{"b":"pF7thl8IQnTZIvkQFTd2k","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"_jUuo4qM6D9eAqtmYyL1J","t":{"t":{"s":"","h":80,"c":"$Q1"}}}

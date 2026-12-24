@@ -40,45 +40,95 @@ def _dt(value):
 _MARKS = {"error": "❌", "fixed": "🔧", "success": "✅", "other": "⚪️"}
 
 
+def _human_period(f):
+    """«за 23.12.2026» / «с 01.12.2026 по 23.12.2026» — для руководства, без ISO."""
+    df, dt = f.get("date_from"), f.get("date_to")
+    if df and dt and df == dt:
+        return f"за {_dt(df)}"
+    if df or dt:
+        return (f"с {_dt(df)}" if df else "с начала") + (f" по {_dt(dt)}" if dt else " по сегодня")
+    return "за всё время"
+
+
+def _pct_of(part, whole):
+    return f"{part / whole * 100:.0f}%" if whole else "0%"
+
+
+def _verdict(failed, total):
+    """Оценка обстановки по доле застрявших."""
+    share = failed / total * 100 if total else 0
+    if not failed:
+        return "🟢 штатно", "всё, что пришло, обработано."
+    if share < 2:
+        return "🟢 штатно", "застрявших единицы, разобрать в рабочем порядке."
+    if share < 10:
+        return "🟡 требует внимания", "доля застрявших заметная — нужен разбор по главной причине."
+    return "🔴 критично", "застревает каждый десятый объект и больше — нужна срочная реакция."
+
+
 def render_status_overview(res):
-    """Обстановка: один объект — одна строка; статус по событиям периода."""
+    """Обстановка для руководства: итог, где застряло и почему, скорость, вывод."""
     if "error" in res:
         return "Докладываю: " + res["error"]
     f = res.get("filters", {})
     total = res.get("unique_objects", 0)
-    lines = [f"Докладываю обстановку {_period_str(f)}{_filters_str(f)}.",
-             f"Объектов с событиями в периоде: {total}."]
+    cats = res.get("categories", {})
+    k = {key: (cats.get(key) or {}).get("objects", 0) for key in ("success", "fixed", "error", "other")}
+    passed = k["success"] + k["fixed"] + k["other"]
+    failed = k["error"]
+    flow = res.get("flow") or {}
+    ftotal = flow.get("total") or {}
+
+    lines = [f"Докладываю обстановку {_human_period(f)}{_filters_str(f)}."]
     warn = _period_warning(f)
     if warn:
-        lines.insert(1, warn)
-    cats = res.get("categories", {})
-    n = {k: (cats.get(k) or {}).get("objects", 0) for k in ("success", "fixed", "error", "other")}
-    lines.append(f"✅ Успешно: {n['success']} об.")
-    if n["fixed"]:
-        lines.append(f"🔧 Исправлено (ошибки были, последняя попытка прошла): {n['fixed']} об.")
-    lines.append(f"❌ В ошибке (последняя попытка не прошла): {n['error']} об.")
-    if n["other"]:
-        lines.append(f"⚪️ С предупреждениями: {n['other']} об.")
-    groups = res.get("by_object_type") or []
-    if groups:
-        lines += ["", "Разбивка по типам объектов:"]
-        cur = None
-        for g in groups:
-            if g["object_type"] != cur:
-                cur = g["object_type"]
-                lines.append(f"  • {cur}:")
-            mark = _MARKS[classify_status(g["status"])]
-            lines.append(f"      {mark} {g['status']} — {g['objects']} об.")
-    if total:
-        if not n["error"] and not n["fixed"]:
-            lines += ["", "Заключение: нарушений не выявлено."]
-        else:
-            concl = (f"Заключение: в ошибке {n['error']} из {total} "
-                     f"{_plural(total, 'объекта', 'объектов', 'объектов')} "
-                     f"({n['error'] / total * 100:.0f}%)")
-            if n["fixed"]:
-                concl += f", ещё {n['fixed']} исправились сами"
-            lines += ["", concl + "."]
+        lines.append(warn)
+    if not total:
+        lines += ["", "Объектов за период не поступало."]
+        return "\n".join(lines)
+
+    status, advice = _verdict(failed, total)
+    lines += ["", f"ИТОГ: {status}.",
+              f"  Поступило объектов: {total}.",
+              f"  Прошли: {passed} ({_pct_of(passed, total)})"
+              + (f" — с первой попытки {k['success']}, после исправления {k['fixed']}" if k["fixed"] else "")
+              + ".",
+              f"  Застряли: {failed} ({_pct_of(failed, total)})."]
+
+    # где застряло — по типам, только где есть застрявшие
+    per_type = {}
+    for g in res.get("by_object_type") or []:
+        t = per_type.setdefault(g["object_type"], {"total": 0, "failed": 0})
+        t["total"] += g["objects"]
+        if classify_status(g["status"]) == "error":
+            t["failed"] += g["objects"]
+    stuck = sorted(((name, v) for name, v in per_type.items() if v["failed"]), key=lambda x: -x[1]["failed"])
+    if stuck:
+        lines += ["", "Где застряло:"]
+        lines += [f"  • {name} — {v['failed']} из {v['total']} ({_pct_of(v['failed'], v['total'])})"
+                  for name, v in stuck[:6]]
+    reasons = res.get("top_reasons") or []
+    if reasons:
+        lines += ["", "Главные причины:"]
+        lines += [f"  {i}. {_short(r, 90)} — {c} об." for i, (r, c) in enumerate(reasons, 1)]
+
+    if ftotal:
+        speed = [f"объект отправляют до ×{ftotal.get('max_attempts', 1)} раз (в среднем ×{ftotal.get('avg_attempts')})"]
+        if ftotal.get("fix_avg_h") is not None:
+            speed.insert(0, f"ошибку исправляют в среднем за {_dur(ftotal['fix_avg_h'])} "
+                            f"(медиана {_dur(ftotal.get('fix_median_h'))})")
+        lines += ["", "Скорость: " + "; ".join(speed) + "."]
+
+    if len(per_type) > 1:
+        width = max(len(n) for n in per_type)
+        lines += ["", "По типам (поступило / прошло / застряло):"]
+        lines += [f"  {name:<{width}}  {v['total']} / {v['total'] - v['failed']} / {v['failed']}"
+                  for name, v in sorted(per_type.items(), key=lambda x: -x[1]["total"])]
+
+    concl = advice
+    if stuck and reasons:
+        concl += f" Начать с: {stuck[0][0]}, причина №1 — «{_short(reasons[0][0], 70)}»."
+    lines += ["", "Вывод: " + concl]
     return "\n".join(lines)
 
 
@@ -568,17 +618,32 @@ def render_error_stats(res):
     return "\n".join(lines)
 
 
+def _dur(hours):
+    """5.2 -> «5 ч», 0.3 -> «18 мин», 50 -> «2,1 сут»."""
+    if hours is None:
+        return "—"
+    if hours < 1:
+        return f"{max(round(hours * 60), 1)} мин"
+    if hours < 48:
+        return f"{hours:.0f} ч" if hours >= 10 else f"{hours:.1f} ч".replace(".", ",")
+    return f"{hours / 24:.1f} сут".replace(".", ",")
+
+
 def _flow_line(r, name_width=0):
-    parts = [f"{r['objects']} об."]
-    marks = [f"✅ {r['ok']}"]
-    if r["fixed"]:
-        marks.append(f"🔧 {r['fixed']}")
-    marks.append(f"❌ {r['failed']}")
-    parts.append(" ".join(marks))
+    """Тип: объекты, исход, записи (уникальных) и метрики повторов/исправления — одной-двумя строками."""
+    head = (f"{r['object_type']:<{name_width}}  {r['objects']} об.: ✅ {r['ok']}"
+            + (f" 🔧 {r['fixed']}" if r["fixed"] else "") + f" ❌ {r['failed']}"
+            + (f" ({round(r['failed'] / r['objects'] * 100)}% в ошибке)" if r["objects"] and r["failed"] else ""))
+    parts = [f"записей {r['events']} ({r['objects']})",
+             f"ошибок {r['errors']} ({r['error_objects']})"]
     if r["requests"]:
-        parts.append(f"заявок НСИ {r['requests']}")
-    share = f" ({round(r['failed'] / r['objects'] * 100)}% в ошибке)" if r["objects"] and r["failed"] else ""
-    return f"{r['object_type']:<{name_width}}  " + " · ".join(parts) + share
+        parts.append(f"заявок НСИ {r['request_events']} ({r['requests']})")
+    out = [head, "    " + " · ".join(parts),
+           f"    повторов макс ×{r['max_attempts']}, ср. ×{r['avg_attempts']} · с 1-й попытки {r['first_try_pct']}%"]
+    if r.get("fix_avg_h") is not None:
+        out.append(f"    исправление: ср. {_dur(r['fix_avg_h'])}, мед. {_dur(r['fix_median_h'])}, "
+                   f"макс {_dur(r['fix_max_h'])} · срывов до успеха ср. {r['failed_before_fix']}")
+    return out
 
 
 def render_flow_stats(res):
@@ -591,11 +656,11 @@ def render_flow_stats(res):
     if not types:
         lines.append("Объектов за период не поступало.")
         return "\n".join(lines)
-    t = res["total"]
-    lines.append(f"Всего: {t['objects']} объект(ов), {t['events']} событий, ошибок {t['errors']}. "
-                 "✅ успешно · 🔧 исправлено · ❌ в ошибке сейчас.")
-    width = max(len(r["object_type"]) for r in types)
-    lines += ["", "По типам:"] + ["  " + _flow_line(r, width) for r in types]
+    lines.append("✅ с первой попытки · 🔧 исправлено · ❌ в ошибке сейчас; в скобках — уникальных объектов.")
+    width = max(len(r["object_type"]) for r in types + [res["total"]])
+    blocks = ([res["total"]] if len(types) > 1 else []) + types
+    for r in blocks:
+        lines += [""] + ["  " + ln for ln in _flow_line(r, width)]
 
     days = res.get("days") or []
     if days:
@@ -606,13 +671,18 @@ def render_flow_stats(res):
                             for r in d["types"][:6])
             if len(d["types"]) > 6:
                 per += f"; … ещё типов: {len(d['types']) - 6}"
-            lines.append(f"  {_dt(d['day'])[:10]}: {tot['objects']} об., ❌ {tot['failed']} — {per}")
+            fix = f", исправление ср. {_dur(tot['fix_avg_h'])}" if tot.get("fix_avg_h") is not None else ""
+            lines.append(f"  {_dt(d['day'])[:10]}: {tot['objects']} об., ❌ {tot['failed']}, "
+                         f"повторов макс ×{tot['max_attempts']}{fix} — {per}")
     worst = max(types, key=lambda r: (r["failed"], r["objects"]))
+    slow = max((r for r in types if r.get("fix_avg_h") is not None), key=lambda r: r["fix_avg_h"], default=None)
+    concl = []
     if worst["failed"]:
-        lines += ["", f"Заключение: больше всего застрявших — {worst['object_type']} "
-                      f"({worst['failed']} из {worst['objects']}). Разбирать начинать с них."]
-    else:
-        lines += ["", "Заключение: всё, что пришло, обработано. Претензий нет."]
+        concl.append(f"больше всего застрявших — {worst['object_type']} ({worst['failed']} из {worst['objects']})")
+    if slow is not None and len(types) > 1:
+        concl.append(f"дольше всего чинят — {slow['object_type']} (в среднем {_dur(slow['fix_avg_h'])})")
+    lines += ["", "Заключение: " + ("; ".join(concl) + ". Разбирать начинать с них." if concl
+                                    else "всё, что пришло, обработано. Претензий нет.")]
     return "\n".join(lines)
 
 
