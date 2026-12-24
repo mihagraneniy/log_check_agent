@@ -371,3 +371,23 @@ footer { margin-top: 44px; text-align: center; color: rgba(243, 231, 198, 0.6); 
 .flow__uniq { color: var(--muted); font-size: 0.82em; white-space: nowrap; }
 .flow { font-size: 0.9rem; }
 .errors__card { overflow-x: auto; }
+
+/* Майор звонит: трубка покачивается, рот говорит, дуги звонка мигают */
+.major--phone .major__handset { animation: handset 1.6s ease-in-out infinite; transform-origin: 34px 150px; }
+.major--phone .major__mouth { animation: talk 0.35s ease-in-out infinite alternate; transform-origin: 100px 170px; }
+.major--phone .major__ring { animation: ring 0.9s steps(2) infinite; }
+.major--phone .major__cord { animation: cord 1.6s ease-in-out infinite; transform-origin: 40px 176px; }
+@keyframes handset { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-4deg); } }
+@keyframes talk { from { transform: scaleY(0.35); } to { transform: scaleY(1); } }
+@keyframes ring { 0% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes cord { 0%, 100% { transform: skewX(0); } 50% { transform: skewX(6deg); } }
+
+/* Майор работает: папка поднимается, очки поблёскивают */
+.major--working .major__folder { animation: folder-up 0.5s ease-out both, folder-bob 2.4s 0.5s ease-in-out infinite; }
+.major--working .major__glint { animation: glint 2s ease-in-out infinite; }
+@keyframes folder-up { from { transform: translateY(40px); } to { transform: translateY(0); } }
+@keyframes folder-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes glint { 0%, 70%, 100% { opacity: 0; } 80% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .major--phone *, .major--working * { animation: none !important; }
+}
