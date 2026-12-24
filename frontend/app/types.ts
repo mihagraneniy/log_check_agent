@@ -133,3 +133,23 @@ export type ErrorStats = {
   classifier: ClassifierStatus;
   descriptions: Record<string, { text: string; model: string; generated_at: string }>;
 };
+
+export type FlowRow = {
+  object_type: string;
+  objects: number;
+  events: number;
+  errors: number;
+  ok: number; // ошибок не было
+  fixed: number; // ошибки были, последняя попытка прошла
+  failed: number; // последняя попытка — ошибка
+  requests: number; // создана заявка НСИ
+};
+
+export type FlowStats = {
+  filters: { date_from: string | null; date_to: string | null; object_type: string | null };
+  by: "total" | "day";
+  by_type: FlowRow[];
+  total: FlowRow;
+  days: { day: string; types: FlowRow[]; total: FlowRow }[];
+  truncated_days: boolean;
+};

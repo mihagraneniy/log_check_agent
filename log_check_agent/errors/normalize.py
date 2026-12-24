@@ -30,3 +30,22 @@ def to_template(text) -> str:
         s = rx.sub(repl, s)
     s = re.sub(r"\s+", " ", s).strip()
     return s[:MAX_LEN]
+
+
+# Обёртки 1С, которые есть почти в каждом сообщении и только мешают модели различать суть:
+# «Ошибка при вызове метода контекста (Записать)», «{ОбщийМодуль.Х.Модуль(<N>)}:», «по причине:»
+_NOISE = (
+    re.compile(r"\{[^{}]{0,200}\(<N>(?:,\s*<N>)?\)\}:?"),
+    re.compile(r"ошибка\s+при\s+вызове\s+метода\s+контекста\s*(?:\([^)]{0,80}\))?:?", re.IGNORECASE),
+    re.compile(r"по\s+причине:?", re.IGNORECASE),
+)
+
+
+def model_text(template) -> str:
+    """Текст для признаков модели: шаблон без служебных обёрток 1С, в нижнем регистре.
+    Ключи разметки остаются прежними (to_template) — меняются только признаки."""
+    s = template if isinstance(template, str) else ""
+    for rx in _NOISE:
+        s = rx.sub(" ", s)
+    s = re.sub(r"\s+", " ", s).strip().lower()
+    return s or (template or "").lower()

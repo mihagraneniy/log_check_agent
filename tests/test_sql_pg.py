@@ -161,3 +161,20 @@ def test_old_stg_without_src_row_gets_column(dwh):
     db._migrated = False
     res = get_object_details(A)
     assert res["status"] == "Исправлено" and res["total_events"] == 4
+
+
+def test_flow_stats_total_and_by_day(dwh):
+    from log_check_agent.flow import get_flow_stats
+    res = get_flow_stats("2026-09-15", "2026-09-16")
+    t = {r["object_type"]: r for r in res["by_type"]}
+    assert (t["Контрагенты"]["objects"], t["Контрагенты"]["ok"], t["Контрагенты"]["fixed"]) == (2, 1, 1)
+    assert t["Контрагенты"]["requests"] == 1
+    assert (t["Сделки"]["objects"], t["Сделки"]["failed"]) == (1, 1)
+    assert res["total"]["objects"] == 3
+
+    by_day = get_flow_stats("2026-09-15", "2026-09-16", by="day")
+    days = {d["day"]: d["total"] for d in by_day["days"]}
+    # 15-го A ещё в ошибке, 16-го — только успешные события A
+    assert (days["2026-09-15"]["objects"], days["2026-09-15"]["failed"]) == (3, 2)
+    assert (days["2026-09-16"]["objects"], days["2026-09-16"]["ok"]) == (1, 1)
+    assert by_day["total"]["objects"] == 3          # за период A считается один раз

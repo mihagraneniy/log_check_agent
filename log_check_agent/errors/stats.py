@@ -25,6 +25,7 @@ TYPE_FALLBACK = "(без типа)"
 ALL_TYPES = "Все типы"
 SAMPLES_PER_CATEGORY = 3
 UNKNOWN_TEMPLATES_SHOWN = 20
+NO_TEXT = "Ошибка без текста"         # префикс для ошибок без сообщения (категория — по нему)
 COUNTED = ("error", "warning")   # что считается «ошибкой» для категорий при errors_only
 
 
@@ -42,16 +43,25 @@ def fetch(date_from=None, date_to=None, object_type=None):
         FROM stg.crm_log_events WHERE {cond}
         GROUP BY 1
     """, params)
+    # Ошибка без текста тоже ошибка: иначе сумма по категориям не сходится с числом ошибок
+    msg_expr = (f"coalesce(nullif(trim(message), ''), CASE WHEN severity = 'error' THEN "
+                f"'{NO_TEXT}: ' || coalesce(nullif(trim(place), ''), 'место не указано') END)")
     rows = run(f"""
-        SELECT {type_expr} AS object_type, guid_crm::text AS guid_crm, message, severity,
-               count(*) AS n
+        SELECT {type_expr} AS object_type, guid_crm::text AS guid_crm, {msg_expr} AS message,
+               severity, count(*) AS n
         FROM stg.crm_log_events
-        WHERE {cond} AND nullif(trim(message), '') IS NOT NULL
+        WHERE {cond} AND {msg_expr} IS NOT NULL
         GROUP BY 1, 2, 3, 4
         LIMIT {config.MAX_LOG_ROWS + 1}
     """, params)
     truncated = len(rows) > config.MAX_LOG_ROWS
     return totals, rows[:config.MAX_LOG_ROWS], norm, truncated
+
+
+class _NoText:
+    """Ошибка без сообщения: своя категория, а не «Не распознано»."""
+    categories = [NO_TEXT]
+    source = "rules"
 
 
 def _pct(part, whole):
@@ -107,7 +117,8 @@ def aggregate(totals, rows, classifier=None, errors_only=True):
         cats = None
         if not errors_only or sev in COUNTED:
             if text not in cache:
-                cache[text] = clf.classify(text)
+                cache[text] = (_NoText() if isinstance(text, str) and text.startswith(NO_TEXT)
+                               else clf.classify(text))
             c = cache[text]
             cats = c.categories or [UNKNOWN]
             for cat in cats:

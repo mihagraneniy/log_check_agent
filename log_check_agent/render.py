@@ -1,6 +1,7 @@
 """Детерминированный рендер ответов из данных БД (LLM цифры не пишет)."""
 
 import json
+from collections import Counter
 import re
 import textwrap
 
@@ -324,6 +325,99 @@ def _error_detail(ev):
     return ": ".join(parts)
 
 
+MAX_TIMELINE_GROUPS = 8      # строк хронологии: первые 2 группы и последние 6
+
+
+def _times(n):
+    return f"{n} {_plural(n, 'раз', 'раза', 'раз')}"
+
+
+def _short(text, n=140):
+    text = normalize_error_message(text or "")
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def _attempt_sig(att):
+    """Подпись попытки: одинаковые подряд попытки сворачиваются в одну строку."""
+    steps = att.get("steps") or []
+    return tuple((_event_label(ev), _event_severity(ev) == "error",
+                  _error_detail(ev) if _event_severity(ev) == "error" else "") for ev in steps)
+
+
+def _group_attempts(attempts):
+    groups = []
+    for no, att in enumerate(attempts, 1):
+        sig = _attempt_sig(att)
+        if groups and groups[-1]["sig"] == sig:
+            g = groups[-1]
+            g["last_no"], g["t_last"] = no, att.get("timestamp") or g["t_last"]
+        else:
+            groups.append({"sig": sig, "first_no": no, "last_no": no,
+                           "t_first": att.get("timestamp"), "t_last": att.get("timestamp")})
+    return groups
+
+
+def _attempt_ok(att):
+    steps = att.get("steps") or []
+    return bool(steps) and _event_severity(steps[-1]) != "error"
+
+
+def _retrospective(attempts):
+    """Ретроспектива одной-двумя строками: сколько попыток, чем кончались, когда ломалось."""
+    n = len(attempts)
+    bad = [a for a in attempts if not _attempt_ok(a)]
+    if not bad:
+        return [f"Ретроспектива: {n} {_plural(n, 'попытка', 'попытки', 'попыток')}, все прошли ✅."]
+    first_bad = _dt(bad[0].get("timestamp"))
+    last_bad = _dt(bad[-1].get("timestamp"))
+    when = f" (с {first_bad} по {last_bad})" if first_bad and last_bad and first_bad != last_bad else \
+        (f" ({first_bad})" if first_bad else "")
+    # самая частая причина срыва
+    reasons = Counter(next((_error_detail(ev) or _event_label(ev)
+                            for ev in reversed(a.get("steps") or []) if _event_severity(ev) == "error"), "?")
+                      for a in bad)
+    reason, cnt = reasons.most_common(1)[0]
+    line = (f"Ретроспектива: {n} {_plural(n, 'попытка', 'попытки', 'попыток')} — "
+            f"✅ {n - len(bad)}, ❌ {len(bad)}{when}.")
+    out = [line, f"Чаще всего срывалось на: {_short(reason)} — {_times(cnt)}" +
+           (f" (видов причин: {len(reasons)})." if len(reasons) > 1 else ".")]
+    return out
+
+
+def _group_line(g):
+    no = f"Попытка {g['first_no']}" if g["first_no"] == g["last_no"] else \
+        f"Попытки {g['first_no']}–{g['last_no']}"
+    t1, t2 = _dt(g["t_first"]), _dt(g["t_last"])
+    when = f" ({t1})" if t1 and (t1 == t2 or g["first_no"] == g["last_no"]) else \
+        (f" ({t1} — {t2})" if t1 and t2 else "")
+    count = g["last_no"] - g["first_no"] + 1
+    chain = " → ".join(("❌ " if err else "") + label for label, err, _ in g["sig"])
+    ok = bool(g["sig"]) and not g["sig"][-1][1]
+    out = [f"  {no}{when}: {chain}" + (" ✅" if ok else "") + (f"  ×{count}" if count > 1 else "")]
+    out += [f"      ↳ {_short(detail)}" for _, err, detail in g["sig"] if err and detail]
+    return out
+
+
+def _timeline(attempts):
+    groups = _group_attempts(attempts)
+    title = "Хронология"
+    if len(groups) < len(attempts):
+        title += f" (одинаковые попытки подряд свёрнуты: {len(attempts)} → {len(groups)} строк)"
+    lines = [title + ":"]
+    if len(groups) <= MAX_TIMELINE_GROUPS:
+        shown = [(g, None) for g in groups]
+    else:
+        head, tail = groups[:2], groups[-(MAX_TIMELINE_GROUPS - 2):]
+        hidden = groups[2:len(groups) - len(tail)]
+        n_hidden = sum(g["last_no"] - g["first_no"] + 1 for g in hidden)
+        shown = [(g, None) for g in head] + [(None, f"  … пропущено {n_hidden} попыток "
+                                                    f"(№{hidden[0]['first_no']}–{hidden[-1]['last_no']}) …")] + \
+                [(g, None) for g in tail]
+    for g, gap in shown:
+        lines += [gap] if gap else _group_line(g)
+    return lines
+
+
 def render_object_details(res, mode="normal"):
     """Дело объекта: что установлено, хронология попыток, заключение."""
     if mode == "diagnostic":
@@ -363,29 +457,18 @@ def render_object_details(res, mode="normal"):
         if res.get("first_event") and res.get("last_event"):
             span = f"С {_dt(res['first_event'])} по {_dt(res['last_event'])}: "
         lines.append(f"{span}{n_ev} {_plural(n_ev, 'событие', 'события', 'событий')}, "
-                     f"{len(attempts)} {_plural(len(attempts), 'попытка', 'попытки', 'попыток')}, "
                      f"нарушений: {n_err}.")
 
     if attempts:
-        shown = attempts[-MAX_EVENTS_SHOWN:]
-        first_no = len(attempts) - len(shown) + 1
-        lines += ["", "Хронология:" if len(shown) == len(attempts)
-                  else f"Хронология (последние {len(shown)} из {len(attempts)} попыток):"]
-        for no, att in enumerate(shown, first_no):
-            steps = att.get("steps") or []
-            t = _dt(att.get("timestamp"))
-            chain = " → ".join(("❌ " if _event_severity(ev) == "error" else "") + _event_label(ev)
-                               for ev in steps)
-            ok = bool(steps) and _event_severity(steps[-1]) != "error"
-            lines.append(f"  Попытка {no}" + (f" ({t})" if t else "") + f": {chain}" + (" ✅" if ok else ""))
-            for ev in steps:
-                if _event_severity(ev) == "error" and _error_detail(ev):
-                    lines.append(f"      ↳ {_error_detail(ev)}")
+        lines += [""] + _retrospective(attempts) + [""] + _timeline(attempts)
 
     if res.get("error_summary"):
+        summary = res["error_summary"]
         lines += ["", "Нарушения:"]
-        lines += [f"  • {message} — {count} {_plural(count, 'раз', 'раза', 'раз')}"
-                  for message, count in res["error_summary"][:10]]
+        lines += [f"  • {_short(message)} — {_times(count)}" for message, count in summary[:5]]
+        if len(summary) > 5:
+            rest = sum(c for _, c in summary[5:])
+            lines.append(f"  • … ещё {len(summary) - 5} вид(ов), {_times(rest)}")
     if res.get("affected_fields"):
         lines.append("Проблемные поля: " + ", ".join(res["affected_fields"]) + ".")
 
@@ -484,7 +567,56 @@ def render_error_stats(res):
     return "\n".join(lines)
 
 
+def _flow_line(r, name_width=0):
+    parts = [f"{r['objects']} об."]
+    marks = [f"✅ {r['ok']}"]
+    if r["fixed"]:
+        marks.append(f"🔧 {r['fixed']}")
+    marks.append(f"❌ {r['failed']}")
+    parts.append(" ".join(marks))
+    if r["requests"]:
+        parts.append(f"заявок НСИ {r['requests']}")
+    share = f" ({round(r['failed'] / r['objects'] * 100)}% в ошибке)" if r["objects"] and r["failed"] else ""
+    return f"{r['object_type']:<{name_width}}  " + " · ".join(parts) + share
+
+
+def render_flow_stats(res):
+    f = res.get("filters", {})
+    lines = [f"Докладываю: поток в интеграцию {_period_str(f)}{_filters_str(f)}."]
+    warn = _period_warning(f)
+    if warn:
+        lines.append(warn)
+    types = res.get("by_type") or []
+    if not types:
+        lines.append("Объектов за период не поступало.")
+        return "\n".join(lines)
+    t = res["total"]
+    lines.append(f"Всего: {t['objects']} объект(ов), {t['events']} событий, ошибок {t['errors']}. "
+                 "✅ успешно · 🔧 исправлено · ❌ в ошибке сейчас.")
+    width = max(len(r["object_type"]) for r in types)
+    lines += ["", "По типам:"] + ["  " + _flow_line(r, width) for r in types]
+
+    days = res.get("days") or []
+    if days:
+        lines += ["", "По дням:" + (" (показаны последние)" if res.get("truncated_days") else "")]
+        for d in days:
+            tot = d["total"]
+            per = "; ".join(f"{r['object_type']} {r['objects']}" + (f" (❌{r['failed']})" if r["failed"] else "")
+                            for r in d["types"][:6])
+            if len(d["types"]) > 6:
+                per += f"; … ещё типов: {len(d['types']) - 6}"
+            lines.append(f"  {_dt(d['day'])[:10]}: {tot['objects']} об., ❌ {tot['failed']} — {per}")
+    worst = max(types, key=lambda r: (r["failed"], r["objects"]))
+    if worst["failed"]:
+        lines += ["", f"Заключение: больше всего застрявших — {worst['object_type']} "
+                      f"({worst['failed']} из {worst['objects']}). Разбирать начинать с них."]
+    else:
+        lines += ["", "Заключение: всё, что пришло, обработано. Претензий нет."]
+    return "\n".join(lines)
+
+
 RENDERERS = {
+    "get_flow_stats": render_flow_stats,
     "get_error_stats": render_error_stats,
     "get_crm_errors": render_errors_summary,
     "get_status_overview": render_status_overview,

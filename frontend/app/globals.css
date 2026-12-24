@@ -354,3 +354,11 @@ footer { margin-top: 44px; text-align: center; color: rgba(243, 231, 198, 0.6); 
 .counts dt { font-size: 0.78rem; color: var(--muted); }
 .counts dd { margin: 2px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .counts__title { margin: 22px 0 0; font-family: var(--hand); font-size: 1.2rem; }
+
+/* Вкладка «Поток» */
+.flow td.ok { color: #2f6b3a; }
+.flow td.bad { color: var(--red); font-weight: 700; }
+.flow td.muted { color: var(--muted); }
+.flow__pct { font-size: 0.8em; font-weight: 400; }
+.flow__sub { padding-left: 22px !important; color: var(--muted); }
+.chip--on { background: var(--red); color: #fff; border-color: var(--red); }

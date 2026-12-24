@@ -1,12 +1,13 @@
 """Классификация ошибок: правила + обученная модель.
 
-  • Правила (CRM_LOG_RULES из crm_data, бывшие classify_errors.DEFAULT_RULES в их числе)
-    срабатывают первыми и могут дать несколько категорий одному сообщению.
-  • Что правила не распознали — относит модель, если уверена (>= CLF_THRESHOLD).
+  • Ручная разметка шаблона главнее всего: ею можно поправить и ошибку правил.
+  • Правила (CRM_LOG_RULES из crm_data) — дальше; могут дать несколько категорий.
+  • Что не распознали ни разметка, ни правила — относит модель, если уверена (>= CLF_THRESHOLD).
   • Модель учится на шаблонах сообщений (normalize.to_template): метка — ручная
-    разметка шаблона, а если её нет — первая сработавшая категория правил.
-    Без ручной разметки модель знает только категории правил; новые категории
-    появляются, когда размечаешь нераспознанные шаблоны.
+    разметка, иначе первая категория правил. Шаблоны без метки идут в обучение
+    отдельным классом «Не распознано»: так модель умеет сказать «не знаю», а не
+    приписывает любое незнакомое сообщение ближайшей известной категории.
+    Признаки — шаблон без служебных обёрток 1С (normalize.model_text).
 """
 
 import logging
@@ -19,7 +20,7 @@ from functools import lru_cache
 
 from .. import config
 from . import store
-from .normalize import to_template
+from .normalize import model_text, to_template
 
 log = logging.getLogger(__name__)
 
@@ -53,17 +54,18 @@ class ErrorClassifier:
         return self.pipeline is not None
 
     def _classify_uncached(self, text):
+        tpl = to_template(text)
+        if tpl in self.labels:                        # ручная разметка — главнее правил
+            return Classification([self.labels[tpl]], "label", 1.0)
         cats = rule_labels(text)
         if cats:
             return Classification(cats, "rules", 1.0)
-        tpl = to_template(text)
-        if tpl in self.labels:                        # ручная разметка — без модели
-            return Classification([self.labels[tpl]], "label", 1.0)
         if self.pipeline is not None and tpl:
             proba = self.pipeline.predict_proba([tpl])[0]
             i = int(proba.argmax())
-            if proba[i] >= self.threshold:
-                return Classification([str(self.pipeline.classes_[i])], "model", float(proba[i]))
+            label = str(self.pipeline.classes_[i])
+            if label != UNKNOWN and proba[i] >= self.threshold:
+                return Classification([label], "model", float(proba[i]))
         return Classification([], "none", 0.0)
 
     def classify(self, text) -> Classification:
@@ -117,12 +119,14 @@ def build_dataset(message_counts, labels):
         if label is None:
             cats = rule_labels(tpl_sample[tpl])
             label = cats[0] if cats else None
+        weight = 1.0 + math.log(n)        # частые шаблоны важнее, но без перекоса
         if label is None:
+            # «не знаю» — тоже класс, но с меньшим весом: неразмеченное ≠ точно чужое
             unlabeled += 1
-            continue
+            label, weight = UNKNOWN, weight * 0.5
         X.append(tpl)
         y.append(label)
-        w.append(1.0 + math.log(n))       # частые шаблоны важнее, но без перекоса
+        w.append(weight)
     return X, y, w, {"templates": len(tpl_count), "unlabeled_templates": unlabeled}
 
 
@@ -132,7 +136,7 @@ def make_pipeline():
     from sklearn.pipeline import Pipeline
     return Pipeline([
         ("tfidf", TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5),
-                                  sublinear_tf=True, lowercase=True)),
+                                  sublinear_tf=True, preprocessor=model_text)),
         ("clf", LogisticRegression(max_iter=2000, class_weight="balanced")),
     ])
 
@@ -145,14 +149,18 @@ def train(message_counts, labels=None, period=None):
     labels = store.get_labels() if labels is None else labels
     X, y, w, info = build_dataset(message_counts, labels)
     classes = Counter(y)
-    if len(X) < MIN_SAMPLES or len(classes) < 2:
-        raise ValueError(f"Мало данных для обучения: шаблонов с метками {len(X)}, "
-                         f"категорий {len(classes)} (нужно от {MIN_SAMPLES} и от 2)")
+    known = {c: n for c, n in classes.items() if c != UNKNOWN}
+    labeled = sum(known.values())
+    if labeled < MIN_SAMPLES or len(known) < 2:
+        raise ValueError(f"Мало данных для обучения: шаблонов с метками {labeled}, "
+                         f"категорий {len(known)} (нужно от {MIN_SAMPLES} и от 2). "
+                         "Разметьте нераспознанные шаблоны на вкладке «Ошибки».")
 
     metrics = None
-    if min(classes.values()) >= 2 and len(X) >= 20:
+    if len(X) >= 20:
         Xtr, Xte, ytr, yte, wtr, _ = train_test_split(
-            X, y, w, test_size=0.2, stratify=y, random_state=42)
+            X, y, w, test_size=0.2, random_state=42,
+            stratify=y if min(classes.values()) >= 2 else None)
         p = make_pipeline()
         p.fit(Xtr, ytr, clf__sample_weight=wtr)
         pred = p.predict(Xte)
@@ -165,9 +173,10 @@ def train(message_counts, labels=None, period=None):
     meta = {
         "trained_at": datetime.now().isoformat(timespec="seconds"),
         "period": period or {},
-        "samples": len(X),
+        "samples": labeled,
+        "unknown_samples": classes.get(UNKNOWN, 0),
         "manual_labels": sum(1 for t in X if t in labels),
-        "classes": dict(sorted(classes.items(), key=lambda kv: -kv[1])),
+        "classes": dict(sorted(known.items(), key=lambda kv: -kv[1])),
         "metrics": metrics,
         "threshold": config.CLF_THRESHOLD,
         **info,
@@ -178,25 +187,18 @@ def train(message_counts, labels=None, period=None):
 
 
 def fetch_message_counts(date_from=None, date_to=None, object_type=None):
-    """Различные тексты сообщений с частотой — группировка на стороне БД."""
-    from ..common import _norm_date
+    """Различные тексты сообщений с частотой за период (день события — как во всех отчётах).
+    Самые частые — первыми: при обрезке по MAX_LOG_ROWS теряются редкие, а не случайные."""
+    from ..common import event_filters
     from ..db import run
-    where, params = ["message is not null"], {}
-    df, dt = _norm_date(date_from), _norm_date(date_to)
-    if df:
-        where.append("ingest_date >= %(df)s")
-        params["df"] = df
-    if dt:
-        where.append("ingest_date <= %(dt)s")
-        params["dt"] = dt
-    if object_type:
-        where.append("coalesce(object_type,'') ILIKE %(ot)s")
-        params["ot"] = f"%{object_type}%"
+    where, params, _ = event_filters(date_from, date_to, object_type)
+    where.append("nullif(trim(message), '') IS NOT NULL")
     rows = run(f"""
         SELECT message, count(*) AS n
         FROM stg.crm_log_events
         WHERE {' AND '.join(where)}
         GROUP BY message
+        ORDER BY n DESC
         LIMIT {config.MAX_LOG_ROWS}
     """, params)
     return [(r["message"], r["n"]) for r in rows]

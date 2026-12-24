@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { CategoryStat, ClassifierStatus, ErrorStats, TypeStat } from "./types";
 
-const OBJECT_TYPES = [
+export const OBJECT_TYPES = [
   { value: "", label: "все типы" },
   { value: "Сделк", label: "сделки" },
   { value: "Контрагент", label: "контрагенты" },
@@ -18,7 +18,7 @@ const SOURCE: Record<CategoryStat["source"], string> = {
   none: "—",
 };
 
-async function call<T>(url: string, init?: RequestInit): Promise<T> {
+export async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await fetch(url, { cache: "no-store", ...init });
   if (!r.ok) {
     const body = (await r.json().catch(() => ({}))) as { detail?: unknown };
@@ -28,14 +28,14 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   return (await r.json()) as T;
 }
 
-const post = (body: unknown): RequestInit => ({
+export const post = (body: unknown): RequestInit => ({
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
 });
 
-const n = (x: number) => x.toLocaleString("ru-RU");
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+export const n = (x: number) => x.toLocaleString("ru-RU");
+export const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function ModelCard({
   status,

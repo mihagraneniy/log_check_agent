@@ -169,14 +169,17 @@ def guess_tools(text):
         r"|дол[яиюе]\s+ошиб|процент\w*\s+ошиб", low))
     if want_stats:
         calls.append(("get_error_stats", dict(base)))
-    want_classify = bool(re.search(r"заявк|классифиц|сколько\s+пришло", low))
+    want_flow = bool(re.search(r"поток|в\s+интеграц|отда(?:ли|ют|ём|ем)|отправ\w*\s+в|по\s+дням|сколько\s+(?:пришло\s+)?объект", low))
+    if want_flow:
+        calls.append(("get_flow_stats", {**base, "by": "day" if re.search(r"по\s+дням|ежеднев|динамик", low) else "total"}))
+    want_classify = not want_flow and bool(re.search(r"заявк|классифиц|сколько\s+пришло", low))
     if want_classify:
         calls.append(("classify_log_errors", dict(base)))
     if re.search(r"част|популяр|\bтоп\b", low):
         calls.append(("get_top_errors", {"order": "desc", "top_n": 10, **base}))
     if re.search(r"редк|минимальн|худш", low):
         calls.append(("get_top_errors", {"order": "asc", "top_n": 10, **base}))
-    if not want_classify and not want_stats and re.search(
+    if not want_classify and not want_stats and not want_flow and re.search(
             r"статист|статус|успеш|сводк|итог|сколько|распредел|вид|что по", low):
         calls.append(("get_status_overview", dict(base)))
     if not calls and (dates or period or

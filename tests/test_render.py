@@ -32,7 +32,8 @@ def test_object_details_normal():
     assert text.startswith("Докладываю по делу: контрагент")
     assert "Установлено: объект обработан, но по пути были нарушения." in text
     assert "Последнее действие — «Загружено», 16.09.2026 09:00." in text
-    assert "4 события, 2 попытки, нарушений: 1." in text
+    assert "4 события, нарушений: 1." in text
+    assert "Ретроспектива: 2 попытки — ✅ 1, ❌ 1 (15.09.2026 10:00)." in text
     assert "Попытка 1 (15.09.2026 10:00): Создание → ❌ Проверка" in text
     assert "↳ поле ИНН: Контрольное число для ИНН" in text
     assert "Попытка 2 (16.09.2026 09:00): Создание → Загружено ✅" in text
@@ -43,7 +44,7 @@ def test_object_details_clean_and_failed():
     clean = dict(DETAILS, total_errors=0, error_summary=[], affected_fields=[],
                  events_timeline=[EVENTS[2], EVENTS[3]], total_events=2)
     text = render_combined([("get_object_details", {"guid": GUID}, clean)])
-    assert "нарушений не выявлено" in text and "1 попытка" in text
+    assert "нарушений не выявлено" in text and "Ретроспектива: 1 попытка, все прошли ✅." in text
     assert "Заключение: претензий к объекту нет. Дело закрыть." in text
 
     failed = dict(DETAILS, events_timeline=EVENTS[:2], total_events=2)
@@ -53,6 +54,21 @@ def test_object_details_clean_and_failed():
 
     text = render_combined([("get_object_details", {"guid": GUID}, {"error": "Объект не найден"})])
     assert "В деле не значится" in text
+
+
+def test_object_details_folds_repeated_attempts():
+    """300 одинаковых срывов вперемешку с 301 успехом не должны давать 600 строк."""
+    bad = [EVENTS[0], EVENTS[1]]
+    good = [EVENTS[2], EVENTS[3]]
+    timeline = bad * 150 + good * 151 + bad * 150
+    res = dict(DETAILS, events_timeline=timeline, total_events=len(timeline), total_errors=300)
+    text = render_combined([("get_object_details", {"guid": GUID}, res)])
+    assert "Ретроспектива: 451 попытка — ✅ 151, ❌ 300" in text
+    assert "Чаще всего срывалось на: поле ИНН: Контрольное число для ИНН — 300 раз." in text
+    assert "Попытки 1–150" in text and "×150" in text
+    assert "Попытки 151–301" in text and "×151" in text
+    assert "Попытки 302–451" in text
+    assert text.count("Попытк") <= 8 and len(text.splitlines()) < 40
 
 
 def test_object_details_diagnostic():

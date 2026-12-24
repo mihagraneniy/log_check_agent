@@ -7,6 +7,7 @@
 import logging
 import os
 import threading
+from typing import Literal
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -206,6 +207,10 @@ class StatsRequest(PeriodRequest):
     errors_only: bool = True
 
 
+class FlowRequest(PeriodRequest):
+    by: Literal["total", "day"] = "total"
+
+
 class LabelRequest(BaseModel):
     template: str = Field(min_length=1, max_length=400)
     category: str = Field(min_length=1, max_length=100)
@@ -262,6 +267,17 @@ def errors_stats(req: StatsRequest) -> dict:
         raise HTTPException(503, "Хранилище недоступно") from None
     res["descriptions"] = get_descriptions()
     return res
+
+
+@app.post("/flow")
+def flow_stats(req: FlowRequest) -> dict:
+    """Поток в интеграцию: объекты по типам за период или по дням."""
+    from .flow import get_flow_stats
+    try:
+        return get_flow_stats(req.date_from, req.date_to, req.object_type, req.by)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Поток не получен: %s", e)
+        raise HTTPException(503, "Хранилище недоступно") from None
 
 
 @app.post("/errors/describe")

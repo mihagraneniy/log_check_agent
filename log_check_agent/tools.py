@@ -74,5 +74,18 @@ def get_error_stats(
     return _stats(date_from, date_to, object_type, errors_only)
 
 
+@tool
+def get_flow_stats(
+    date_from: DateArg = None,
+    date_to: DateArg = None,
+    object_type: ObjectTypeArg = None,
+    by: Annotated[Literal["total", "day"], "total — итог за период, day — разбивка по дням"] = "total",
+) -> dict:
+    """Поток в интеграцию по ВСЕМ типам объектов: сколько объектов пришло за период или по дням, сколько успешно, исправлено, в ошибке, по скольким созданы заявки НСИ. Слова «поток», «в интеграцию», «сколько пришло объектов», «по дням», «за день» — это он."""
+    from .flow import get_flow_stats as _flow
+    return _flow(date_from, date_to, object_type, by)
+
+
 TOOLS = {t.name: t for t in (get_status_overview, get_top_errors, get_crm_errors,
-                             classify_log_errors, get_object_details, get_error_stats)}
+                             classify_log_errors, get_object_details, get_error_stats,
+                             get_flow_stats)}

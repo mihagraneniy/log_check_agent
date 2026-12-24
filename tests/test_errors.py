@@ -73,13 +73,30 @@ def test_dataset_labels_from_rules_and_manual():
     X, y, w, info = classifier.build_dataset(_corpus(), labels)
     assert "Не заполнен КПП" in y
     assert info["unlabeled_templates"] == 1            # «Неожиданная ошибка соединения»
-    assert all(v >= 1.0 for v in w)
+    # неразмеченное идёт в обучение классом «не знаю» с половинным весом
+    unk = [wt for lbl, wt in zip(y, w) if lbl == classifier.UNKNOWN]
+    assert len(unk) == 1 and unk[0] == 0.5
+    assert all(wt >= 1.0 for lbl, wt in zip(y, w) if lbl != classifier.UNKNOWN)
+
+
+def test_manual_label_overrides_rules():
+    store.set_label(to_template(INN), "ИНН: проверить вручную")
+    c = classifier.reload().classify(INN)
+    assert (c.categories, c.source) == (["ИНН: проверить вручную"], "label")
+
+
+def test_model_text_strips_1c_wrappers():
+    from log_check_agent.errors.normalize import model_text
+    t = to_template("Ошибка при вызове метода контекста (Записать): {ОбщийМодуль.НСИ.Модуль(123)}: "
+                    "Не заполнен реквизит КПП")
+    assert model_text(t) == "не заполнен реквизит кпп"
 
 
 def test_train_saves_model_and_classifies_unseen_variant():
     _label_kpp()
     meta = classifier.train(_corpus())
     assert meta["samples"] == 24 and meta["manual_labels"] == 6 and meta["metrics"] and "Не заполнен КПП" in meta["classes"]
+    assert meta["unknown_samples"] == 1 and classifier.UNKNOWN not in meta["classes"]
     assert classifier.status()["trained"] is True
     clf = classifier.get_classifier()
     assert clf.trained
