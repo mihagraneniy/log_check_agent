@@ -107,14 +107,14 @@ def test_overview_for_management():
     }
     text = render_combined([("get_status_overview", {}, res)])
     assert text.startswith("Докладываю обстановку за 23.12.2026.")
-    assert "ИТОГ: 🟡 требует внимания." in text
+    assert "ИТОГ: требует внимания." in text
     assert "Поступило объектов: 605." in text
     assert "Прошли: 572 (95%) — с первой попытки 548, после исправления 24." in text
     assert "Застряли: 33 (5%)." in text
     assert "• Контрагенты — 31 из 412 (8%)" in text
     assert "1. ИНН: не прошло контрольное число — 18 об." in text
     assert "ошибку исправляют в среднем за 5,2 ч (медиана 2,0 ч)" in text
-    assert "Контрагенты  412 / 381 / 31" in text
+    assert "• Контрагенты: поступило 412, прошло 381, застряло 31" in text
     assert "Вывод: доля застрявших заметная" in text and "Начать с: Контрагенты" in text
 
 

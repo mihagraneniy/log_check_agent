@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Major, { type Mood } from "./Major";
+import Report from "./Report";
 import type { AskResponse, Freshness, LoadJob } from "./types";
 import SettingsTab from "./SettingsTab";
 import Warehouse from "./Warehouse";
-import ErrorsTab from "./ErrorsTab";
-import FlowTab from "./FlowTab";
+import StatsTab from "./StatsTab";
 import { PLAYFUL, SERIOUS, useSerious } from "./voice";
 
 const POLL_MS = 1500;
@@ -41,7 +41,8 @@ export default function Home() {
   const [result, setResult] = useState<AskResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [tab, setTab] = useState<"ask" | "flow" | "errors" | "settings">("ask");
+  const [tab, setTab] = useState<"ask" | "stats" | "settings">("ask");
+  const [training, setTraining] = useState(false); // переобучение классификатора — майор с папкой
   const [copied, setCopied] = useState(false);
   const [serious, setSerious] = useSerious();
   const v = serious ? SERIOUS : PLAYFUL;
@@ -119,7 +120,7 @@ export default function Home() {
   // Любая поломка — связь со штабом, хранилище, догрузка — майор в ярости
   const broken = Boolean(error || freshError || job?.status === "error");
   // Пока догрузка — майор звонит операм; пока готовит ответ — очки и папка с делом
-  const mood: Mood = loading
+  const mood: Mood = loading || training
     ? "working"
     : broken
       ? "error"
@@ -179,20 +180,16 @@ export default function Home() {
         <button type="button" className={`tabs__tab ${tab === "ask" ? "tabs__tab--active" : ""}`} onClick={() => setTab("ask")}>
           {v.tabs[0]}
         </button>
-        <button type="button" className={`tabs__tab ${tab === "flow" ? "tabs__tab--active" : ""}`} onClick={() => setTab("flow")}>
+        <button type="button" className={`tabs__tab ${tab === "stats" ? "tabs__tab--active" : ""}`} onClick={() => setTab("stats")}>
           {v.tabs[1]}
         </button>
-        <button type="button" className={`tabs__tab ${tab === "errors" ? "tabs__tab--active" : ""}`} onClick={() => setTab("errors")}>
-          {v.tabs[2]}
-        </button>
         <button type="button" className={`tabs__tab ${tab === "settings" ? "tabs__tab--active" : ""}`} onClick={() => setTab("settings")}>
-          {v.tabs[3]}
+          {v.tabs[2]}
         </button>
       </nav>
 
-      {tab === "flow" && <FlowTab />}
-      {tab === "errors" && <ErrorsTab />}
-      {tab === "settings" && <SettingsTab serious={serious} onSerious={setSerious} />}
+      {tab === "stats" && <StatsTab />}
+      {tab === "settings" && <SettingsTab serious={serious} onSerious={setSerious} onBusy={setTraining} />}
 
       {tab === "ask" && (<>
       <form ref={formRef} className="paper statement" onSubmit={ask}>
@@ -257,7 +254,7 @@ export default function Home() {
             <p className="folder__question">«{result.question}»</p>
             {result.notice && <p className="folder__notice">⚠️ {result.notice}</p>}
             <div className="folder__answer">
-              <pre className="report">{result.answer}</pre>
+              <Report text={result.answer} />
             </div>
             <div className="folder__actions">
               <button

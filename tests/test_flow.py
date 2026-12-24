@@ -24,7 +24,7 @@ def test_render_flow_by_day():
     }
     text = render_combined([("get_flow_stats", {}, res)])
     assert "поток в интеграцию с 2026-09-15 по 2026-09-16" in text
-    assert "Контрагенты  120 об.: ✅ 100 🔧 5 ❌ 15 (12% в ошибке)" in text
+    assert "Контрагенты: 120 об. — ✅ 100 🔧 5 ❌ 15 (12% в ошибке)" in text
     assert "записей 360 (120) · ошибок 35 (20) · заявок НСИ 160 (80)" in text
     assert "повторов макс ×7, ср. ×1.4" in text and "с 1-й попытки 83%" in text
     assert "исправление: ср. 5,2 ч, мед. 2,6 ч, макс 21 ч · срывов до успеха ср. 2.0" in text

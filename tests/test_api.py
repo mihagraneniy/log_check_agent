@@ -142,5 +142,5 @@ def test_api_prefix_and_webui():
     r = client.get("/")
     assert r.status_code == 200 and "Товарищ Майор" in r.text
     assert r.headers["cache-control"] == "no-cache"           # после git pull — сразу новая версия
-    assert "Поток" in r.text or "Оборот" in r.text            # собранный webui не отстал от исходников
+    assert "Сводка" in r.text or "Статистика" in r.text            # собранный webui не отстал от исходников
     assert client.get("/api/нет-такого").status_code == 404

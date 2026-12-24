@@ -37,7 +37,7 @@ def _dt(value):
     return f"{d}.{mo}.{y}" + (f" {hh}:{mm}" if hh else "")
 
 
-_MARKS = {"error": "❌", "fixed": "🔧", "success": "✅", "other": "⚪️"}
+_MARKS = {"error": "❌", "fixed": "🔧", "success": "✅", "other": "⚠"}
 
 
 def _human_period(f):
@@ -58,12 +58,12 @@ def _verdict(failed, total):
     """Оценка обстановки по доле застрявших."""
     share = failed / total * 100 if total else 0
     if not failed:
-        return "🟢 штатно", "всё, что пришло, обработано."
+        return "штатно", "всё, что пришло, обработано."
     if share < 2:
-        return "🟢 штатно", "застрявших единицы, разобрать в рабочем порядке."
+        return "штатно", "застрявших единицы, разобрать в рабочем порядке."
     if share < 10:
-        return "🟡 требует внимания", "доля застрявших заметная — нужен разбор по главной причине."
-    return "🔴 критично", "застревает каждый десятый объект и больше — нужна срочная реакция."
+        return "требует внимания", "доля застрявших заметная — нужен разбор по главной причине."
+    return "критично", "застревает каждый десятый объект и больше — нужна срочная реакция."
 
 
 def render_status_overview(res):
@@ -120,9 +120,8 @@ def render_status_overview(res):
         lines += ["", "Скорость: " + "; ".join(speed) + "."]
 
     if len(per_type) > 1:
-        width = max(len(n) for n in per_type)
-        lines += ["", "По типам (поступило / прошло / застряло):"]
-        lines += [f"  {name:<{width}}  {v['total']} / {v['total'] - v['failed']} / {v['failed']}"
+        lines += ["", "По типам:"]
+        lines += [f"  • {name}: поступило {v['total']}, прошло {v['total'] - v['failed']}, застряло {v['failed']}"
                   for name, v in sorted(per_type.items(), key=lambda x: -x[1]["total"])]
 
     concl = advice
@@ -239,7 +238,7 @@ def render_log_classification(res):
               - res.get("objects_with_request", 0)
               - res.get("objects_blocked", 0))
     if others > 0:
-        lines.append(f"⚪️ Без признака заявки: {others} об. (только ошибки без исхода).")
+        lines.append(f"⚠ Без признака заявки: {others} об. (только ошибки без исхода).")
 
     cats = res.get("by_category") or []
     if cats:
@@ -631,7 +630,7 @@ def _dur(hours):
 
 def _flow_line(r, name_width=0):
     """Тип: объекты, исход, записи (уникальных) и метрики повторов/исправления — одной-двумя строками."""
-    head = (f"{r['object_type']:<{name_width}}  {r['objects']} об.: ✅ {r['ok']}"
+    head = (f"{r['object_type']}: {r['objects']} об. — ✅ {r['ok']}"
             + (f" 🔧 {r['fixed']}" if r["fixed"] else "") + f" ❌ {r['failed']}"
             + (f" ({round(r['failed'] / r['objects'] * 100)}% в ошибке)" if r["objects"] and r["failed"] else ""))
     parts = [f"записей {r['events']} ({r['objects']})",
@@ -743,5 +742,9 @@ def render_combined(executed, mode="normal"):
 
     if len(parts) > 1:
         parts = [f"───── Раздел {i} ─────\n{p}" for i, p in enumerate(parts, 1)]
-    text = "\n\n".join(parts)
-    return "\n".join(_wrap_lines(text.split("\n")))
+    return "\n\n".join(parts)
+
+
+def wrap_for_terminal(text, width=WRAP_WIDTH):
+    """Перенос длинных строк для консоли; в веб-интерфейсе строки переносит браузер."""
+    return "\n".join(_wrap_lines(text.split("\n"), width))

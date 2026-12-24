@@ -6,6 +6,8 @@ import sys
 
 from langchain_core.messages import HumanMessage
 
+from .render import wrap_for_terminal
+
 EXAMPLES = (
     "  • ошибки по контрагентам за сентябрь 2026",
     "  • сколько заявок создано по физлицам за октябрь 2026",
@@ -66,7 +68,7 @@ def chat(agent):
             agent.reset()
             print("Контекст диалога очищен.\n")
             continue
-        print(f"\n{agent.ask(q)}\n")
+        print(f"\n{wrap_for_terminal(agent.ask(q))}\n")
 
 
 def main(argv=None):
@@ -100,7 +102,7 @@ def main(argv=None):
     from .llm import build_llm
     agent = CrmAgent(llm=build_llm(args.model), mode="diagnostic" if args.diag else "normal")
     if args.ask:
-        print(agent.ask(args.ask))
+        print(wrap_for_terminal(agent.ask(args.ask)))
         return 0
     chat(agent)
     return 0

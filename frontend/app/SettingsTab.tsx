@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import ClassifierPanel from "./ClassifierPanel";
 import type { ProviderId, Settings } from "./types";
 
 async function detail(r: Response): Promise<string> {
@@ -17,10 +18,12 @@ export default function SettingsTab({
   onChange,
   serious,
   onSerious,
+  onBusy,
 }: {
   onChange?: (s: Settings) => void;
   serious: boolean;
   onSerious: (v: boolean) => void;
+  onBusy?: (busy: boolean) => void;
 }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
@@ -106,6 +109,7 @@ export default function SettingsTab({
           </p>
         </div>
     </section>
+    <ClassifierPanel onBusy={onBusy} />
     </>
   );
 }

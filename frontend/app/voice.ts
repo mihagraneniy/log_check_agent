@@ -19,7 +19,7 @@ export type Voice = {
   jobDone: (job: LoadJob) => string;
   jobError: (stageTitle: string | null, error: string) => string;
   noFiles: string;
-  tabs: [string, string, string, string];
+  tabs: [string, string, string];
   askLabel: string;
   ask: string;
   asking: string;
@@ -70,7 +70,7 @@ export const PLAYFUL: Voice = {
     `Материалы подшиты в картотеку: дней — ${loadedDays(job)} из ${job.days.length}.` + lostTail(job, true),
   jobError: (st, e) => `Опера не довезли материалы${st ? ` (застряли на этапе «${st}»)` : ""}: ${e}`,
   noFiles: "Опера вернулись ни с чем за",
-  tabs: ["Допрос", "Оборот", "Нарушения", "Настройки"],
+  tabs: ["Допрос", "Сводка", "Настройки"],
   askLabel: "Изложите суть вопроса, гражданин:",
   ask: "Доложить",
   asking: "Поднимаю логи…",
@@ -102,7 +102,7 @@ export const SERIOUS: Voice = {
     (job.message ? "" : lostTail(job, false)),
   jobError: (st, e) => `Догрузка прервана${st ? ` на этапе «${st}»` : ""}: ${e}`,
   noFiles: "Нет файлов на шаре за",
-  tabs: ["Вопрос", "Поток", "Ошибки", "Настройки"],
+  tabs: ["Вопрос", "Статистика", "Настройки"],
   askLabel: "Вопрос:",
   ask: "Спросить",
   asking: "Выполняю…",
