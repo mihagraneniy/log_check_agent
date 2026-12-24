@@ -429,3 +429,17 @@ footer { margin-top: 44px; text-align: center; color: rgba(243, 231, 198, 0.6); 
 .vbar__fill { display: block; height: 100%; background: var(--red); opacity: 0.7; }
 .errors__sub { border-top: 2px dashed var(--muted); padding-top: 10px; margin-top: 12px; }
 .errors__sub h3, .settings h3 { margin: 0 0 6px; font-family: var(--hand); font-size: 1.15rem; }
+
+/* ——— карточка модели классификатора ——— */
+.model__about { margin: 0 0 10px; font-size: 0.92rem; line-height: 1.45; }
+.model__facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0 0 10px; font-size: 0.95rem; }
+.model__facts > div { display: contents; }
+.model__facts dt { font-family: var(--hand); color: var(--muted); }
+.model__facts dd { margin: 0; }
+.model__facts .muted { color: var(--muted); font-size: 0.88em; }
+.model__badge { display: inline-block; padding: 0 8px; border: 1.5px solid var(--ink); border-radius: 10px; font-size: 0.85rem; background: #f3e2b8; }
+.model__badge--ok { background: #cfe8c2; }
+.model__classes { margin: 0 0 12px; font-size: 0.9rem; }
+.model__classes summary { cursor: pointer; font-family: var(--hand); margin-bottom: 6px; }
+.model__action { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 12px; border: 2px dashed var(--paper-line); border-radius: 8px; }
+.model__action .hint { flex: 1 1 260px; margin: 0; }

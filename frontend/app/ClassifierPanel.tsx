@@ -105,39 +105,104 @@ function ModelCard({
   }
 
   return (
-    <div className="errors__sub">
-      <div className="errors__row">
-        <h3>Модель</h3>
+    <div className="errors__sub model">
+      <h3>Модель</h3>
+      <p className="model__about">
+        Не нейросеть, а лёгкий статистический классификатор: сообщение без guid, дат и чисел разбирается на кусочки
+        слов, и по ним модель угадывает категорию. Сначала срабатывают ваша разметка и правила, модель —
+        только для того, что они не узнали. Если уверенность ниже порога, сообщение остаётся «не распознано»:
+        лучше честно не узнать, чем приписать чужую категорию.
+      </p>
+
+      {!status && <p className="hint">Узнаю состояние…</p>}
+      {status && (
+        <dl className="model__facts">
+          <div>
+            <dt>Состояние</dt>
+            <dd>
+              {meta ? (
+                <>
+                  <span className="model__badge model__badge--ok">обучена</span>{" "}
+                  {meta.trained_at.replace("T", " ").slice(0, 16).split(" ").map((x, i) => (i ? ` в ${x}` : x.split("-").reverse().join(".")))}
+                </>
+              ) : (
+                <>
+                  <span className="model__badge">не обучена</span> работают только правила и разметка
+                </>
+              )}
+            </dd>
+          </div>
+          {meta && (
+            <>
+              <div>
+                <dt>Выучено шаблонов</dt>
+                <dd>
+                  {n(meta.samples)} из {n(meta.templates)}{" "}
+                  <span className="muted">
+                    (из них ваша разметка {n(meta.manual_labels)}, паттерны {n(meta.clustered_templates ?? 0)}, остальное —
+                    правила)
+                  </span>
+                </dd>
+              </div>
+              <div>
+                <dt>Паттернов выработано</dt>
+                <dd>{n(meta.clusters ?? 0)}</dd>
+              </div>
+              <div>
+                <dt>Точность</dt>
+                <dd>
+                  {meta.metrics ? (
+                    <>
+                      {Math.round(meta.metrics.accuracy * 100)}%{" "}
+                      <span className="muted">
+                        на {n(meta.metrics.test_size)} отложенных шаблонах, F1 {meta.metrics.f1_macro}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="muted">мало данных для проверки</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Порог уверенности</dt>
+                <dd>{Math.round(meta.threshold * 100)}%</dd>
+              </div>
+            </>
+          )}
+          {!meta && (
+            <div>
+              <dt>Ручных меток</dt>
+              <dd>{n(status.labels)}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+      {meta && Object.keys(meta.classes).length > 0 && (
+        <details className="model__classes">
+          <summary>Категории, которые модель знает ({Object.keys(meta.classes).length})</summary>
+          <div className="classes">
+            {Object.entries(meta.classes)
+              .sort((x, y) => y[1] - x[1])
+              .map(([c, k]) => (
+                <span key={c}>
+                  {c} · {k}
+                </span>
+              ))}
+          </div>
+        </details>
+      )}
+
+      <div className="model__action">
         <button type="button" onClick={train} disabled={busy}>
           {busy ? "Обучаю…" : status?.trained ? "Переобучить" : "Обучить"}
         </button>
+        <span className="hint">
+          Учится на всех сообщениях картотеки за всё время. Переобучайте после догрузки новых данных или ручной
+          разметки.
+        </span>
       </div>
-      {!status && <p className="hint">Узнаю состояние…</p>}
-      {status && !meta && (
-        <p className="errors__meta">
-          Не обучена — работают только правила. Ручных меток: {status.labels}.
-        </p>
-      )}
-      {meta && (
-        <>
-          <p className="errors__meta">
-            Обучена {meta.trained_at.replace("T", " ").slice(0, 16)} · шаблонов с метками {n(meta.samples)} из{" "}
-            {n(meta.templates)} (ручных {meta.manual_labels}
-            {meta.clusters ? `, из паттернов ${n(meta.clustered_templates ?? 0)}` : ""}) · паттернов выработано{" "}
-            {meta.clusters ?? 0} · порог уверенности {meta.threshold}
-            {meta.metrics
-              ? ` · точность ${Math.round(meta.metrics.accuracy * 100)}%, F1 ${meta.metrics.f1_macro} на ${meta.metrics.test_size} шаблонах`
-              : " · мало данных для отложенной проверки"}
-          </p>
-          <div className="classes">
-            {Object.entries(meta.classes).map(([c, k]) => (
-              <span key={c}>
-                {c}: {k}
-              </span>
-            ))}
-          </div>
-        </>
-      )}
+      {error && <p className="job__error">{error}</p>}
+
       {status?.clusters && (
         <Clusters
           items={status.clusters}
@@ -145,11 +210,6 @@ function ModelCard({
           onChange={onTrained}
         />
       )}
-      <p className="hint">
-        Учится на всех сообщениях картотеки за всё время. Метки — правила, ваша разметка и паттерны,
-        выработанные группировкой нераспознанных сообщений.
-      </p>
-      {error && <p className="job__error">{error}</p>}
     </div>
   );
 }
