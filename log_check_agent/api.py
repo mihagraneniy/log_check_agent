@@ -322,6 +322,19 @@ def errors_label_delete(template: str) -> dict:
 WEBUI_DIR = os.getenv("WEBUI_DIR") or str(Path(__file__).resolve().parent.parent / "webui")
 if os.path.isfile(os.path.join(WEBUI_DIR, "index.html")):
     from fastapi.staticfiles import StaticFiles
-    app.mount("/", StaticFiles(directory=WEBUI_DIR, html=True), name="webui")
+
+    class _WebUI(StaticFiles):
+        """Страницы всегда сверяются с сервером (после git pull видна новая версия без Ctrl+F5),
+        а файлы из _next/static с хешем в имени кешируются навсегда."""
+
+        async def get_response(self, path, scope):
+            resp = await super().get_response(path, scope)
+            if path.startswith("_next/static/"):
+                resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            else:
+                resp.headers["Cache-Control"] = "no-cache"
+            return resp
+
+    app.mount("/", _WebUI(directory=WEBUI_DIR, html=True), name="webui")
 else:
     log.warning("Нет собранного интерфейса в %s — доступен только API", WEBUI_DIR)
