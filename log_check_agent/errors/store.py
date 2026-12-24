@@ -65,6 +65,63 @@ def delete_label(template):
     return len(rows) - len(left)
 
 
+# ---------------- Автокатегории (кластеры) ----------------
+# clusters.json: {"clusters": [{category, templates, messages}], "aliases": {авто-имя: имя от вас}}
+# Переименования (aliases) переживают переобучение: если группа снова получит то же
+# автоимя, к ней применится ваше название.
+def _clusters_raw():
+    return _read_json("clusters.json", {"clusters": [], "aliases": {}})
+
+
+def get_clusters() -> dict:
+    with _lock:
+        return _clusters_raw()
+
+
+def save_clusters(clusters):
+    with _lock:
+        data = _clusters_raw()
+        data["clusters"] = clusters
+        _write_json("clusters.json", data)
+
+
+def get_aliases() -> dict:
+    with _lock:
+        return _clusters_raw().get("aliases", {})
+
+
+def get_auto_labels() -> dict:
+    """{шаблон: категория} по кластерам, с учётом переименований."""
+    with _lock:
+        data = _clusters_raw()
+    aliases = data.get("aliases", {})
+    return {t: aliases.get(c["category"], c["category"])
+            for c in data.get("clusters", []) for t in c["templates"]}
+
+
+def rename_cluster(category, new_name):
+    """Переименовать автокатегорию или влить её в существующую (new_name — её имя)."""
+    category, new_name = (category or "").strip(), (new_name or "").strip()
+    if not category or not new_name:
+        raise ValueError("Нужны старое и новое имя")
+    with _lock:
+        data = _clusters_raw()
+        aliases = data.setdefault("aliases", {})
+        # category может быть уже переименованной: ищем исходные автоимена
+        sources = [k for k, v in aliases.items() if v == category]
+        if any(c["category"] == category for c in data.get("clusters", [])):
+            sources.append(category)
+        if not sources:
+            raise ValueError(f"Нет такой автокатегории: {category}")
+        for src in sources:
+            if src == new_name:
+                aliases.pop(src, None)
+            else:
+                aliases[src] = new_name
+        _write_json("clusters.json", data)
+    return len(sources)
+
+
 # ---------------- Описания категорий ----------------
 def get_descriptions() -> dict:
     with _lock:

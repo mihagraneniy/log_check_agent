@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { CategoryStat, ClassifierStatus, ErrorStats, TypeStat } from "./types";
+import type { CategoryStat, ClassifierStatus, ClusterInfo, ErrorStats, TypeStat } from "./types";
 
 export const OBJECT_TYPES = [
   { value: "", label: "все типы" },
@@ -14,6 +14,7 @@ export const OBJECT_TYPES = [
 const SOURCE: Record<CategoryStat["source"], string> = {
   rules: "правила",
   label: "разметка",
+  cluster: "кластер",
   model: "модель",
   none: "—",
 };
@@ -36,6 +37,78 @@ export const post = (body: unknown): RequestInit => ({
 
 export const n = (x: number) => x.toLocaleString("ru-RU");
 export const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+function Clusters({
+  items,
+  categories,
+  onChange,
+}: {
+  items: ClusterInfo[];
+  categories: string[];
+  onChange: (s: ClassifierStatus) => void;
+}) {
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+
+  async function rename(c: ClusterInfo) {
+    const new_name = (values[c.auto_name] ?? "").trim();
+    if (!new_name) return;
+    setError(null);
+    try {
+      onChange(await call<ClassifierStatus>("/api/errors/clusters/rename", post({ category: c.category, new_name })));
+      setValues((v) => ({ ...v, [c.auto_name]: "" }));
+    } catch (e) {
+      setError(msg(e));
+    }
+  }
+
+  if (!items.length) return null;
+  const shown = open ? items : items.slice(0, 8);
+  return (
+    <div className="clusters">
+      <h3>Выработанные паттерны ({items.length})</h3>
+      <p className="hint">
+        Группы похожих сообщений, которые не распознали правила и разметка. Дайте группе понятное имя или
+        впишите существующую категорию — группа вольётся в неё. Имя сохранится при переобучении.
+      </p>
+      <ul className="unknown">
+        {shown.map((c) => (
+          <li key={c.auto_name}>
+            <b>{c.category}</b>{" "}
+            <span className="hint">
+              {n(c.messages)} сообщ. · шаблонов {c.templates}
+            </span>
+            <code>{c.sample}</code>
+            <div className="errors__row">
+              <input
+                type="text"
+                list="cluster-categories"
+                placeholder="новое имя или существующая категория"
+                value={values[c.auto_name] ?? ""}
+                onChange={(e) => setValues((v) => ({ ...v, [c.auto_name]: e.target.value }))}
+              />
+              <button type="button" onClick={() => void rename(c)} disabled={!(values[c.auto_name] ?? "").trim()}>
+                Переименовать
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {items.length > 8 && (
+        <button type="button" className="linkish" onClick={() => setOpen(!open)}>
+          {open ? "свернуть" : `показать все (${items.length})`}
+        </button>
+      )}
+      <datalist id="cluster-categories">
+        {categories.map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
+      {error && <p className="job__error">{error}</p>}
+    </div>
+  );
+}
 
 function ModelCard({
   status,
@@ -85,7 +158,9 @@ function ModelCard({
         <>
           <p className="errors__meta">
             Обучена {meta.trained_at.replace("T", " ").slice(0, 16)} · шаблонов с метками {n(meta.samples)} из{" "}
-            {n(meta.templates)} (ручных {meta.manual_labels}) · порог уверенности {meta.threshold}
+            {n(meta.templates)} (ручных {meta.manual_labels}
+            {meta.clusters ? `, из паттернов ${n(meta.clustered_templates ?? 0)}` : ""}) · паттернов выработано{" "}
+            {meta.clusters ?? 0} · порог уверенности {meta.threshold}
             {meta.metrics
               ? ` · точность ${Math.round(meta.metrics.accuracy * 100)}%, F1 ${meta.metrics.f1_macro} на ${meta.metrics.test_size} шаблонах`
               : " · мало данных для отложенной проверки"}
@@ -99,9 +174,16 @@ function ModelCard({
           </div>
         </>
       )}
+      {status?.clusters && (
+        <Clusters
+          items={status.clusters}
+          categories={meta ? Object.keys(meta.classes) : []}
+          onChange={onTrained}
+        />
+      )}
       <p className="hint">
-        Учится на сообщениях stg за период из фильтра ниже (пусто — за всё время). Метки — правила и ваша
-        разметка нераспознанных шаблонов.
+        Учится на всех сообщениях stg за период из фильтра ниже (пусто — за всё время). Метки — правила, ваша
+        разметка и паттерны, выработанные кластеризацией нераспознанных сообщений.
       </p>
       {error && <p className="job__error">{error}</p>}
     </div>

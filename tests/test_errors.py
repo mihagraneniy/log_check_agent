@@ -216,3 +216,43 @@ def test_api_stats_db_down(monkeypatch):
     monkeypatch.setattr(stats, "fetch", boom)
     r = TestClient(api.app).post("/errors/stats", json={})
     assert r.status_code == 503 and "10.0.0.1" not in r.text
+
+
+# ---------------- выработка паттернов (кластеры) ----------------
+STOCK = [f"Ошибка при вызове метода контекста (Записать): {{ОбщийМодуль.НСИ.Модуль(12)}}: "
+         f"Не найден склад {w} в справочнике складов" for w in WORDS]
+CREDIT = [f"Превышен кредитный лимит контрагента {w} по договору" for w in WORDS[:4]]
+
+
+def test_cluster_templates_finds_patterns():
+    from log_check_agent.errors.cluster import cluster_templates
+    items = [(to_template(t), 2) for t in STOCK] + [(to_template(t), 1) for t in CREDIT] + \
+            [(to_template("Совсем редкое непохожее сообщение"), 1)]
+    groups = cluster_templates(items)
+    assert [len(g["templates"]) for g in groups] == [6, 4]          # редкое одиночное — шум
+    assert groups[0]["category"].startswith("Авто: Не найден склад")
+    assert "Модуль" not in groups[0]["category"] and groups[0]["messages"] == 12
+    assert groups[1]["category"].startswith("Авто: Превышен кредитный лимит")
+
+
+def test_train_makes_auto_categories_and_rename_survives():
+    _label_kpp()
+    corpus = _corpus() + [(t, 2) for t in STOCK] + [(t, 1) for t in CREDIT]
+    meta = classifier.train(corpus)
+    assert meta["clusters"] == 2 and meta["clustered_templates"] == 10
+    st = classifier.status()
+    stock = next(c for c in st["clusters"] if c["category"].startswith("Авто: Не найден склад"))
+    clf = classifier.get_classifier()
+    assert clf.classify(STOCK[0]).source == "cluster"
+    # новый вариант того же паттерна — модель относит к автокатегории (или честно не знает)
+    c = clf.classify("Не найден склад Владивосток в справочнике складов")
+    assert c.source in ("model", "none")
+    if c.source == "model":
+        assert c.categories == [stock["category"]]
+
+    store.rename_cluster(stock["category"], "Склад не найден в справочнике")
+    clf = classifier.reload()
+    assert clf.classify(STOCK[1]).categories == ["Склад не найден в справочнике"]
+    # после переобучения группа получает то же автоимя — название сохраняется
+    classifier.train(corpus)
+    assert classifier.get_classifier().classify(STOCK[2]).categories == ["Склад не найден в справочнике"]

@@ -85,6 +85,17 @@ export type ClassifierMeta = {
   classes: Record<string, number>;
   metrics: { accuracy: number; f1_macro: number; test_size: number } | null;
   threshold: number;
+  clusters?: number; // выработано паттернов (автокатегорий)
+  clustered_templates?: number;
+  unknown_samples?: number;
+};
+
+export type ClusterInfo = {
+  category: string; // текущее имя (с учётом переименования)
+  auto_name: string;
+  templates: number;
+  messages: number;
+  sample: string;
 };
 
 export type ClassifierStatus = {
@@ -92,11 +103,12 @@ export type ClassifierStatus = {
   meta: ClassifierMeta | null;
   labels: number;
   threshold: number;
+  clusters?: ClusterInfo[];
 };
 
 export type CategoryStat = {
   category: string;
-  source: "rules" | "label" | "model" | "none";
+  source: "rules" | "label" | "cluster" | "model" | "none";
   messages: number;
   share_messages: number; // % от всех сообщений типа
   objects: number;

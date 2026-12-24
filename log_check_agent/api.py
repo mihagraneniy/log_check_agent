@@ -207,6 +207,11 @@ class StatsRequest(PeriodRequest):
     errors_only: bool = True
 
 
+class RenameRequest(BaseModel):
+    category: str = Field(min_length=1, max_length=100)
+    new_name: str = Field(min_length=1, max_length=100)
+
+
 class FlowRequest(PeriodRequest):
     by: Literal["total", "day"] = "total"
 
@@ -292,6 +297,18 @@ def errors_describe(req: DescribeRequest) -> dict:
     got = ensure(llm, [(i.category, i.samples) for i in req.items],
                  settings.model_label(provider), limit=len(req.items), force=req.force)
     return {"descriptions": got, "model": settings.model_label(provider)}
+
+
+@app.post("/errors/clusters/rename")
+def errors_cluster_rename(req: RenameRequest) -> dict:
+    """Переименовать автокатегорию или влить её в существующую категорию."""
+    from .errors import classifier, store
+    try:
+        store.rename_cluster(req.category, req.new_name)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    classifier.reload()
+    return classifier.status()
 
 
 @app.get("/errors/labels")

@@ -41,11 +41,16 @@ _NOISE = (
 )
 
 
-def model_text(template) -> str:
-    """Текст для признаков модели: шаблон без служебных обёрток 1С, в нижнем регистре.
-    Ключи разметки остаются прежними (to_template) — меняются только признаки."""
+def strip_wrappers(template) -> str:
+    """Шаблон без служебных обёрток 1С (регистр сохраняется)."""
     s = template if isinstance(template, str) else ""
     for rx in _NOISE:
         s = rx.sub(" ", s)
-    s = re.sub(r"\s+", " ", s).strip().lower()
-    return s or (template or "").lower()
+    s = re.sub(r"\s+", " ", s).strip()
+    return s or (template or "")
+
+
+def model_text(template) -> str:
+    """Текст для признаков модели: шаблон без служебных обёрток 1С, в нижнем регистре.
+    Ключи разметки остаются прежними (to_template) — меняются только признаки."""
+    return strip_wrappers(template).lower()

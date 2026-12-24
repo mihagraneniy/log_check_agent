@@ -486,7 +486,7 @@ def render_object_details(res, mode="normal"):
     return "\n".join(lines)
 
 
-_SOURCE = {"rules": "правила", "label": "разметка", "model": "модель", "none": "—"}
+_SOURCE = {"rules": "правила", "label": "разметка", "cluster": "кластер", "model": "модель", "none": "—"}
 
 
 def _descriptions(categories, limit=10):
@@ -557,7 +557,8 @@ def render_error_stats(res):
     lines.append("")
     if clf.get("trained"):
         lines.append(f"Классификатор: правила + модель от {meta.get('trained_at', '?')[:16].replace('T', ' ')}"
-                     f" ({meta.get('samples', 0)} шаблонов, ручных меток: {clf.get('labels', 0)}).")
+                     f" ({meta.get('samples', 0)} шаблонов, ручных меток: {clf.get('labels', 0)}, "
+                     f"выработано паттернов: {meta.get('clusters', 0)}).")
     else:
         lines.append("Классификатор: только правила — модель ещё не обучена.")
     if unknown:
